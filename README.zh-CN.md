@@ -13,4 +13,4 @@ npm run dev
 
 仅尾车未满时，`4车🌧️368` 表示尾车缺 3、6、8 号，`4车🌧️8` 表示缺 8 号，`4车` 表示全部排满。
 
-命令行仍可使用 `npm run arrange -- examples/sample.txt`。参阅 [业务规则](docs/business-rules.md)、[算法](docs/algorithm.md)、[部署及许可证建议](docs/deployment.md) 和 [隐私说明](docs/privacy.md)。
+命令行仍可使用 `npm run arrange -- examples/sample.txt`。参阅 [业务规则](docs/business-rules.md)、[算法](docs/algorithm.md)、[部署说明](docs/deployment.md) 和 [隐私说明](docs/privacy.md)。本项目采用 [MIT 许可证](LICENSE)。

@@ -1,4 +1,4 @@
-# Phase 2 deployment / 发布说明
+# Deployment / 发布说明
 
 ## Local verification / 本地验证
 
@@ -16,17 +16,44 @@ Use Node.js 24. Playwright serves the production build and tests Chromium deskto
 
 使用 Node.js 24。Playwright 使用生产构建，验证桌面 Chromium 和 iPhone 模拟 WebKit。iPhone 真机使用 Safari 打开 HTTPS 页面，通过分享菜单添加到主屏幕。首次访问需联网以缓存应用。
 
-## After owner approval / 获得项目所有者批准后
+## Cloudflare Pages
 
-1. Review tracked files and history for real nicknames, chain content and secrets. Confirm repository visibility and the license. Add the GitHub remote and push the approved production branch.
-2. Verify GitHub Actions passes type checking, core tests, production build and browser tests. [GitHub Actions documentation](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs)
-3. In Cloudflare, open Workers & Pages, create a Pages project using Git integration, then select the approved GitHub repository and production branch. Set the repository root, build command `npm run build`, output directory `dist`, and environment variable `NODE_VERSION=24`. No application secrets or bindings are required. [Cloudflare Pages build configuration](https://developers.cloudflare.com/pages/configuration/build-configuration/)
-4. Verify the production HTTPS URL and check installation, offline reload, copy and PNG export on an iPhone.
+The site is a static build in `dist/` with no server code, secrets or bindings. It is uploaded to the Cloudflare Pages project `groupkit` (production branch `main`) with Wrangler direct upload. Pushing to GitHub runs the checks in GitHub Actions but does not deploy the site.
 
-公开前检查文件和 Git 历史中是否含真实昵称、接龙或密钥，确认仓库可见性和许可证。GitHub CI 通过后，在 Cloudflare Pages 连接已批准的分支，按上面的参数构建，并在 iPhone 真机验证。仓库中的 Wrangler 配置声明静态输出目录，Git 集成的构建命令在 Cloudflare 控制台设置。
+网站是 `dist/` 中的静态构建，没有服务端代码、密钥或绑定。通过 Wrangler 直接上传到 Cloudflare Pages 项目 `groupkit`（正式分支 `main`）。推送到 GitHub 只会运行 GitHub Actions 检查，不会更新网站。
 
-## License proposal / 许可证建议
+First deployment only / 仅首次部署：
 
-MIT is proposed for code, tests and documentation. Before publication, confirm the copyright holder and add the full license text. These materials currently carry no project-specific open-source license grant. [MIT license text](https://opensource.org/license/mit)
+```powershell
+npx.cmd --yes wrangler pages project create groupkit --production-branch main
+```
 
-建议代码、测试和文档使用 MIT 许可证。公开前由权利人确认归属并加入完整许可证正文。
+Every deployment / 每次部署（在项目根目录的 PowerShell 中运行）：
+
+```powershell
+.\scripts\deploy-cloudflare.ps1
+```
+
+The script runs `npm run build`, confirms `dist\index.html` exists, then runs `wrangler pages deploy dist --project-name groupkit --branch main`. It stops without uploading if the build fails.
+
+脚本先运行 `npm run build`，确认 `dist\index.html` 存在，再上传 `dist`。构建失败时不会上传。
+
+If Wrangler reports that you are not logged in, or asks for `CLOUDFLARE_API_TOKEN`, run `npx.cmd --yes wrangler login` and choose **Allow** in the browser with the Cloudflare account that owns the project. If PowerShell blocks the script, run `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-cloudflare.ps1`.
+
+Wrangler 提示未登录或要求 `CLOUDFLARE_API_TOKEN` 时，先运行 `npx.cmd --yes wrangler login`，在浏览器中用管理该项目的 Cloudflare 账号点 **Allow**。PowerShell 禁止运行脚本时，改用 `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-cloudflare.ps1`。
+
+After `Deployment complete!`, check on an iPhone: the page loads, the anonymized example in `examples/roster-4.txt` arranges correctly, copy and PNG export work, and the installed home-screen app reloads offline.
+
+看到 `Deployment complete!` 后在 iPhone 上检查：页面能打开，`examples/roster-4.txt` 的匿名示例排车正确，复制与 PNG 导出可用，添加到主屏幕后可离线重新打开。
+
+## Before publishing changes / 公开前检查
+
+Do not commit real nicknames or signup content. Design references and comparison screenshots under `docs/design/` and scratch screenshots in the project root are ignored by Git.
+
+不要提交真实昵称或接龙内容。`docs/design/` 下的参考图、对比截图，以及根目录的临时截图都已被 Git 忽略。
+
+## License / 许可证
+
+Code, tests and documentation are released under the MIT License. See [LICENSE](../LICENSE).
+
+代码、测试和文档采用 MIT 许可证，见 [LICENSE](../LICENSE)。
