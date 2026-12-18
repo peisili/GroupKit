@@ -126,6 +126,11 @@ function invalidate() {
   selected.value = null
   message.value = ''
 }
+// Clears the chain text and its result; positions, car count and the 带6 setting stay as they are.
+function clearChain() {
+  draft.value.raw = ''
+  invalidate()
+}
 function editLine(line: number, value: string) {
   const lines = draft.value.raw.split(/\r?\n/u)
   lines[line - 1] = value
@@ -291,7 +296,7 @@ function load(item: Draft) {
     <div class="workspace">
 
         <section class="panel">
-          <div class="heading"><h2>接龙原文</h2><button class="quiet" @click="load({...initial, raw: sample})">载入匿名示例</button></div>
+          <div class="heading"><h2>接龙原文</h2><div class="heading-actions"><button class="quiet" :disabled="!draft.raw" @click="clearChain">清空</button><button class="quiet" @click="load({...initial, raw: sample})">载入匿名示例</button></div></div>
           <textarea v-model="draft.raw" aria-label="接龙原文" rows="5" placeholder="#接龙&#10;1. 示例A 12&#10;2. 示例B 3可带" @input="invalidate"></textarea>
           <p class="hint">昵称和认领之间留空格，支持「可拆」和「可带」。{{ people.length }} 人已识别。</p>
           <details v-if="people.length || preview.parsed?.issues.length" :open="Boolean(preview.parsed?.issues.length)">

@@ -19,6 +19,7 @@ p { line-height: 1.55 }
 .panel { background: #fff; border: 1px solid var(--line); border-radius: 22px; padding: 22px; min-width: 0 }
 .heading, .history-row { display: flex; align-items: center; justify-content: space-between; gap: 8px }
 .heading { margin-bottom: 10px }
+.heading-actions { display: flex; gap: 4px }
 button, input, select, textarea { font: inherit; color: inherit }
 button, input, select, textarea { border: 1px solid var(--line); border-radius: 11px; background: #fff }
 button { min-height: 44px; padding: 8px 13px; cursor: pointer; font-weight: 650 }
@@ -47,7 +48,6 @@ summary { cursor: pointer; font-weight: 650; font-size: .88rem; color: var(--mut
 .preview-row span { font-size: .8rem; padding-bottom: 11px }
 .issue, .error { color: #873c30; background: #fff0ea; padding: 10px; border-radius: 9px; margin: 8px 0 }
 .issue input { margin-top: 5px }
-.results { background: #fbfdf9 }
 .summary { display: block; font-size: clamp(2.25rem, 8vw, 3.2rem); line-height: 1.1; margin: 10px 0 5px; color: #294737; letter-spacing: -.055em; overflow-wrap: anywhere }
 .result-detail { font-weight: 650 }
 .demand-line, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
