@@ -1,0 +1,51 @@
+export const DEFAULT_POSITIONS = ['1', '2', '3', '5', '6', '7', '8'] as const
+
+export type Position = string
+export type Temperature = 'hot' | 'cold' | 'balanced'
+export type PreferenceOrder = 'chain-first' | 'combination-first' | 'fill-first'
+
+export interface Participant {
+  id: string
+  sequence: string
+  nickname: string
+  originalClaim: string
+  positions: Position[]
+  note: string
+  splittable: boolean
+  canCarry: boolean
+}
+
+export interface Issue {
+  code: string
+  message: string
+}
+
+export interface ParseResult {
+  title: string
+  participants: Participant[]
+  issues: (Issue & { line: number; raw: string })[]
+}
+
+export interface ArrangementSettings {
+  positions: readonly Position[]
+  /** Omit for automatic mode. */
+  carCount?: number
+  allowOrdinaryAcrossCars?: boolean
+  temperatures?: Readonly<Partial<Record<Position, Temperature>>>
+  preferenceOrder?: PreferenceOrder
+  localSearch?: boolean
+  prioritizeSix?: boolean
+}
+
+export interface Assignment {
+  participantId: string
+  position: Position
+  /** Index in Participant.positions. Null represents an extra carry. */
+  claimIndex: number | null
+}
+
+export type InventorySix = Assignment & { position: "6"; claimIndex: number }
+
+export interface Car {
+  assignments: Assignment[]
+}

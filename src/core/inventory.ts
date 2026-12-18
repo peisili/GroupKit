@@ -1,0 +1,51 @@
+import { claimGroups, requiredClaims } from './rules.ts'
+import type { Demand } from './statistics.ts'
+import type { ArrangementSettings, Car, InventorySix, Participant } from './types.ts'
+
+export const INVENTORY_SIX_CAPACITY = 3
+
+export function allocateInventorySix(
+  participants: readonly Participant[], settings: ArrangementSettings, demand: Demand, cars: readonly Car[],
+): InventorySix[] {
+  if (!settings.prioritizeSix || !settings.positions.includes('6')) return []
+  const placed = new Map<string, Set<number>>()
+  for (const { assignments } of cars) {
+    for (const { participantId, claimIndex } of assignments) {
+      if (claimIndex === null) continue
+      const claims = placed.get(participantId) ?? new Set<number>()
+      claims.add(claimIndex)
+      placed.set(participantId, claims)
+    }
+  }
+
+  const required: InventorySix[] = []
+  const priority: InventorySix[] = []
+  const remaining: InventorySix[] = []
+  for (const p of participants) {
+    if (!p.positions.includes('6')) continue
+    const assigned = placed.get(p.id)
+    const positions = [...assigned ?? []].map((index) => p.positions[index])
+    let qualifies = !positions.includes('6')
+      && positions.some((position) => demand.temperatures.get(position) === 'hot')
+      && positions.every((position) => demand.temperatures.get(position) !== 'cold')
+    for (const group of claimGroups(p)) {
+      const claimIndex = group.find((index) => p.positions[index] === '6')
+      if (claimIndex === undefined || assigned?.has(claimIndex)) continue
+      const claim = { participantId: p.id, position: '6' as const, claimIndex }
+      if (!p.splittable && group.some((index) => assigned?.has(index))
+        && requiredClaims(p, group, demand).includes(claimIndex)) {
+        required.push(claim)
+        qualifies = false
+      } else if (qualifies) {
+        priority.push(claim)
+        qualifies = false
+      } else {
+        remaining.push(claim)
+      }
+    }
+  }
+  const requiredPeople = new Set(required.map(({ participantId }) => participantId))
+  const relevant = priority.filter(({ participantId }) => !requiredPeople.has(participantId))
+  const other = priority.filter(({ participantId }) => requiredPeople.has(participantId))
+  return [...required, ...relevant, ...remaining, ...other].slice(0, INVENTORY_SIX_CAPACITY)
+}

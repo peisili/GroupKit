@@ -1,0 +1,14 @@
+# GroupKit
+
+[简体中文](README.zh-CN.md)
+
+GroupKit arranges numbered claims from group-chat signup lists. The Vue 3, Vite and TypeScript app shares the Phase 1.1 parser, optimizer and validator with the CLI. It runs locally in the browser and saves drafts and recent results on the device.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the Vite URL and load the anonymized example. Review the parsed entries, adjust positions or claim temperatures, then arrange. The result shows the original signup order and per-car seats. Move or swap assignments at the same position, fill empty seats from unused claims, lock seats, or undo changes. Valid results can be copied or exported as a color PNG. When only the final car is incomplete, `4车🌧️368` means positions 3, 6 and 8 are missing.
+
+The CLI remains available with `npm run arrange -- examples/sample.txt`. See [business rules](docs/business-rules.md), [algorithm](docs/algorithm.md), [deployment and license proposal](docs/deployment.md), and [privacy](docs/privacy.md).

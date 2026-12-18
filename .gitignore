@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+.env*
+*.local
+
+# design reference & comparison screenshots (contain real chat nicknames; keep local only)
+docs/design/*.png
+docs/design/compare/
+
+# Codex scratch screenshots and capture script
+/.*.png
+/.capture.mjs
