@@ -47,15 +47,23 @@ function paintText(ctx: CanvasRenderingContext2D, node: Text, style: CSSStyleDec
   flush()
 }
 
-export async function exportImage(roster: HTMLElement) {
-  await document.fonts.ready
+export const TWO_COLUMN_MIN_ROWS = 26
+const TWO_COLUMN_WIDTH = 900
+// Stay under iPhone Safari's canvas area limit (about 16.7 million pixels).
+const MAX_CANVAS_PIXELS = 16_000_000
+
+function paintRoster(roster: HTMLElement): HTMLCanvasElement {
   const bounds = roster.getBoundingClientRect()
+  const scale = Math.min(2, Math.sqrt(MAX_CANVAS_PIXELS / (bounds.width * bounds.height)))
+  if (scale < 1) throw new Error('清单太长，无法生成清晰的图片。')
   const canvas = document.createElement('canvas')
-  const scale = 2
   canvas.width = Math.ceil(bounds.width * scale)
   canvas.height = Math.ceil(bounds.height * scale)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('此浏览器无法生成图片。')
+  // JPEG has no transparency, so always start from an opaque background.
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.fillStyle = getComputedStyle(roster).backgroundColor
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.scale(scale, scale)
@@ -76,12 +84,35 @@ export async function exportImage(roster: HTMLElement) {
       if (node instanceof Text) paintText(ctx, node, style)
     }
   }
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  return canvas
+}
+
+// Long rosters are laid out in two columns on an off-screen copy, keeping signup order
+// top to bottom in the left column, then the right column.
+function twoColumnCopy(roster: HTMLElement) {
+  const host = document.createElement('div')
+  host.setAttribute('aria-hidden', 'true')
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;width:' + TWO_COLUMN_WIDTH + 'px;pointer-events:none'
+  const copy = roster.cloneNode(true) as HTMLElement
+  copy.classList.add('export-wide')
+  const rows = copy.querySelectorAll(':scope > .roster-row')
+  const columns = document.createElement('div')
+  columns.className = 'roster-columns'
+  rows[0].before(columns)
+  columns.append(...rows)
+  host.append(copy)
+  document.body.append(host)
+  return { copy, remove: () => host.remove() }
+}
+
+export async function renderRosterImage(roster: HTMLElement): Promise<Blob> {
+  await document.fonts.ready
+  const rowCount = roster.querySelectorAll(':scope > .roster-row').length
+  const wide = rowCount >= TWO_COLUMN_MIN_ROWS ? twoColumnCopy(roster) : null
+  let canvas: HTMLCanvasElement
+  try { canvas = paintRoster(wide?.copy ?? roster) }
+  finally { wide?.remove() }
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92))
   if (!blob) throw new Error('图片生成失败，请检查清单长度。')
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'GroupKit.png'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  return blob
 }

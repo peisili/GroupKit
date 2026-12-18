@@ -7,7 +7,7 @@ import { analyzeDemand } from '../core/statistics'
 import { DEFAULT_POSITIONS } from '../core/types'
 import type { Car, InventorySix, Temperature } from '../core/types'
 import { validateArrangement } from '../core/validator'
-import { exportImage, carColor, inventoryColor, carLabel } from './image'
+import { renderRosterImage, carColor, inventoryColor, carLabel } from './image'
 import sample from '../../examples/sample.txt?raw'
 
 interface Draft {
@@ -220,34 +220,38 @@ const carLines = computed(() => validation.value?.summary.details.map(({ carNumb
     return position + '号 ' + (assignment ? name(assignment.participantId) + (assignment.claimIndex === null ? '（补）' : '') : '空')
   }),
 })) ?? [])
-function resultText() {
-  return [preview.value.parsed?.title, validation.value?.summary.label,
-    ...carLines.value.flatMap((car) => [car.title, ...car.seats]), inventoryNote.value,
-    ...inventory.value.map((item) => '额外6号 ' + name(item.participantId))].filter(Boolean).join('\n')
-}
-async function copy(announcement: boolean) {
-  const text = announcement ? '【排车公告】\n' + resultText() + '\n请按车次及位置确认分配。' : resultText()
+const exported = ref<{ url: string; file: File; shareable: boolean } | null>(null)
+async function download() {
+  if (!roster.value) return
   try {
-    if (!navigator.clipboard) throw new Error()
-    await navigator.clipboard.writeText(text)
-    message.value = '已复制'
-  } catch {
-    const input = document.createElement('textarea')
-    input.value = text
-    input.style.position = 'fixed'
-    input.style.opacity = '0'
-    document.body.append(input)
-    input.select()
-    try { message.value = document.execCommand('copy') ? '已复制' : '复制失败，请检查浏览器权限。' }
-    catch { message.value = '复制失败，请检查浏览器权限。' }
-    finally { input.remove() }
+    const blob = await renderRosterImage(roster.value)
+    const file = new File([blob], 'GroupKit.jpg', { type: 'image/jpeg' })
+    closeExport()
+    exported.value = {
+      url: URL.createObjectURL(blob),
+      file,
+      shareable: typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] }),
+    }
+    message.value = ''
+  } catch (error) { message.value = (error as Error).message }
+}
+async function shareImage() {
+  if (!exported.value) return
+  try { await navigator.share({ files: [exported.value.file] }) }
+  catch (error) {
+    if ((error as Error).name !== 'AbortError') message.value = '分享失败，可以长按图片存储或转发。'
   }
 }
-async function download() {
-  try {
-    if (roster.value) await exportImage(roster.value)
-    message.value = '已生成 PNG'
-  } catch (error) { message.value = (error as Error).message }
+function saveImage() {
+  if (!exported.value) return
+  const link = document.createElement('a')
+  link.href = exported.value.url
+  link.download = exported.value.file.name
+  link.click()
+}
+function closeExport() {
+  if (exported.value) URL.revokeObjectURL(exported.value.url)
+  exported.value = null
 }
 function load(item: Draft) {
   invalidate()
@@ -379,15 +383,18 @@ function load(item: Draft) {
           </article>
           </div>
       </section>
-      <section class="panel share" v-if="validation">
-        <h2>分享结果</h2>
-          <div class="actions">
-            <button class="primary" :disabled="!validation.valid" @click="copy(false)">复制排车结果</button>
-            <button :disabled="!validation.valid" @click="copy(true)">复制群公告</button>
-
-          </div>
-      </section>
       <p v-if="message" role="status" class="status">{{ message }}</p>
+      <div v-if="exported" class="export-overlay" role="dialog" aria-modal="true" aria-label="导出图片" @click.self="closeExport">
+        <div class="export-sheet">
+          <div class="export-image"><img :src="exported.url" alt="彩色接龙长图"></div>
+          <p class="hint">长按图片可存储到照片或转发</p>
+          <div class="actions">
+            <button v-if="exported.shareable" class="primary" @click="shareImage">分享</button>
+            <button @click="saveImage">下载</button>
+            <button @click="closeExport">关闭</button>
+          </div>
+        </div>
+      </div>
         <details class="panel history">
           <summary>本地历史</summary>
           <p v-if="!history.length" class="hint">排车后自动保存到此浏览器。</p>

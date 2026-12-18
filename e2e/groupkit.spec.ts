@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('correct, arrange, adjust and restore a chain', async ({ page, context, browserName }) => {
-  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+test('correct, arrange, adjust and restore a chain', async ({ page }) => {
   await page.goto('/')
   const input = page.getByLabel('接龙原文')
   await input.fill('匿名测试\n1. 示例甲 9\n2. 示例乙 1\n3. 示例丙 2')
@@ -35,15 +34,19 @@ test('correct, arrange, adjust and restore a chain', async ({ page, context, bro
   await page.getByText('排车诊断', { exact: true }).click()
   await expect(page.getByText('独立校验通过')).toBeVisible()
 
-  if (browserName === 'chromium') {
-    await page.getByRole('button', { name: '复制群公告' }).click()
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('【排车公告】')
-    await page.getByRole('button', { name: '复制排车结果' }).click()
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('1号 示例甲')
-  }
-  const download = page.waitForEvent('download')
+  await expect(page.getByRole('button', { name: /复制/ })).toHaveCount(0)
   await page.getByRole('button', { name: '导出彩色长图' }).click()
-  expect((await download).suggestedFilename()).toBe('GroupKit.png')
+  const dialog = page.getByRole('dialog', { name: '导出图片' })
+  await expect(dialog).toBeVisible()
+  const image = dialog.getByRole('img', { name: '彩色接龙长图' })
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  expect(await image.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type)).toBe('image/jpeg')
+  await expect(dialog.getByText('长按图片可存储到照片或转发')).toBeVisible()
+  const download = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: '下载' }).click()
+  expect((await download).suggestedFilename()).toBe('GroupKit.jpg')
+  await dialog.getByRole('button', { name: '关闭' }).click()
+  await expect(dialog).toBeHidden()
 
   await page.reload()
   await expect(input).toHaveValue(/示例甲 12/)
@@ -85,3 +88,18 @@ test('keeps every original row and marks independent six inventory', async ({ pa
   await expect(page.locator('.roster-row').nth(1).locator('.stock')).toHaveText('６')
 })
 
+test('long rosters export as a two-column image', async ({ page }) => {
+  await page.goto('/')
+  const lines = Array.from({ length: 30 }, (_, index) => (index + 1) + '. 示例' + (index + 1) + ' 1235678')
+  await page.getByLabel('接龙原文').fill('两列测试\n' + lines.join('\n'))
+  await page.getByRole('button', { name: '开始排车' }).click()
+  await expect(page.locator('.roster-row')).toHaveCount(30)
+  await page.getByRole('button', { name: '导出彩色长图' }).click()
+  const image = page.getByRole('dialog', { name: '导出图片' }).getByRole('img', { name: '彩色接龙长图' })
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1800)
+  const size = await image.evaluate((img: HTMLImageElement) => ({ width: img.naturalWidth, height: img.naturalHeight }))
+  // 30 rows of 44px split into two columns of 15 rows each, plus title and legend.
+  expect(size.height).toBeLessThan(1800)
+  await expect(page.locator('.roster-columns')).toHaveCount(0)
+  await expect(page.locator('.roster-row')).toHaveCount(30)
+})
