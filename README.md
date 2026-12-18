@@ -9,6 +9,6 @@ npm ci
 npm run dev
 ```
 
-Open the Vite URL and load the anonymized example. Review the parsed entries, adjust positions or claim temperatures, then arrange. The result shows the original signup order and per-car seats. Move or swap assignments at the same position, fill empty seats from unused claims, lock seats, or undo changes. Valid results can be exported as a color JPG that opens in the page for long-press saving or the system share sheet. Rosters of 26 or more rows export in two columns. When only the final car is incomplete, `4车🌧️368` means positions 3, 6 and 8 are missing.
+Open the Vite URL and load the anonymized example. Review the parsed entries, adjust positions or claim temperatures, then arrange. The result shows the original signup order and per-car seats. Move or swap assignments at the same position, fill empty seats from unused claims or by typing a name, lock seats, or undo changes. Typed names count as filled seats and are added to the end of the roster, numbered on from the last entry and merged by name; arranging again clears them. Valid results can be exported as a color JPG that opens in the page; long-press it to save or forward. Rosters of 26 or more rows export in two columns. When only the final car is incomplete, `4车🌧️368` means positions 3, 6 and 8 are missing.
 
 The CLI remains available with `npm run arrange -- examples/sample.txt`. See [business rules](docs/business-rules.md), [algorithm](docs/algorithm.md), [deployment](docs/deployment.md), and [privacy](docs/privacy.md). Licensed under the [MIT License](LICENSE).

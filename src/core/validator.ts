@@ -1,11 +1,12 @@
 import { INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import { claimGroups, requiredClaims } from './rules.ts'
 import { analyzeDemand } from './statistics.ts'
-import type { ArrangementSettings, Car, InventorySix, Issue, Participant, Position } from './types.ts'
+import type { ArrangementSettings, Car, InventorySix, Issue, ManualSeat, Participant, Position } from './types.ts'
 
-export function summarizeCars(cars: readonly Car[], positions: readonly Position[]) {
+export function summarizeCars(cars: readonly Car[], positions: readonly Position[], manualSeats: readonly ManualSeat[] = []) {
   const details = cars.map((car, index) => {
     const filled = new Set(car.assignments.map(({ position }) => position))
+    for (const seat of manualSeats) if (seat.car === index) filled.add(seat.position)
     const missing = positions.filter((position) => !filled.has(position))
     return { carNumber: index + 1, missing, full: missing.length === 0 }
   })
@@ -20,7 +21,7 @@ export function summarizeCars(cars: readonly Car[], positions: readonly Position
 
   return {
     label, details, total, fullCount: total - incomplete.length,
-    assignedCount: cars.reduce((sum, car) => sum + car.assignments.length, 0),
+    assignedCount: cars.reduce((sum, car) => sum + car.assignments.length, 0) + manualSeats.length,
     tailMissing: tail?.missing ?? [],
   }
 }
@@ -29,10 +30,11 @@ export function validateArrangement(
   participants: readonly Participant[], settings: ArrangementSettings, cars: readonly Car[],
   plannedTotal = settings.carCount ?? cars.length,
   inventorySix: readonly InventorySix[] = [],
+  manualSeats: readonly ManualSeat[] = [],
 ) {
   const issues: Issue[] = []
   const report = (code: string, message: string) => issues.push({ code, message })
-  const summary = summarizeCars(cars, settings.positions)
+  const summary = summarizeCars(cars, settings.positions, manualSeats)
   let demand
   try {
     demand = analyzeDemand(participants, settings, plannedTotal)
@@ -84,6 +86,18 @@ export function validateArrangement(
       if (!anchors.has(id)) report('unanchored-carry', `${people.get(id)!.nickname} 的补位缺少同车原始认领。`)
     }
   })
+
+  const manualKeys = new Set<string>()
+  for (const { car, position, name } of manualSeats) {
+    const key = car + ':' + position
+    if (!Number.isInteger(car) || car < 0 || car >= cars.length) report('invalid-manual-seat', `手动填写的 ${name} 不在任何一辆车内。`)
+    else if (!configured.has(position)) report('invalid-position', `第${car + 1}车包含无效位置 ${position}。`)
+    else if (manualKeys.has(key) || cars[car].assignments.some((item) => item.position === position)) {
+      report('duplicate-position', `第${car + 1}车重复分配位置 ${position}。`)
+    }
+    if (!name.trim()) report('invalid-manual-seat', `第${car + 1}车 ${position} 号的手动填写为空。`)
+    manualKeys.add(key)
+  }
 
   const inventoryClaims = new Map<string, Set<number>>()
   if (inventorySix.length > INVENTORY_SIX_CAPACITY || (inventorySix.length && !settings.prioritizeSix)) {

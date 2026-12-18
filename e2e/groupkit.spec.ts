@@ -42,9 +42,7 @@ test('correct, arrange, adjust and restore a chain', async ({ page }) => {
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
   expect(await image.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type)).toBe('image/jpeg')
   await expect(dialog.getByText('长按图片可存储到照片或转发')).toBeVisible()
-  const download = page.waitForEvent('download')
-  await dialog.getByRole('button', { name: '下载' }).click()
-  expect((await download).suggestedFilename()).toBe('GroupKit.jpg')
+  await expect(dialog.getByRole('button')).toHaveText(['关闭'])
   await dialog.getByRole('button', { name: '关闭' }).click()
   await expect(dialog).toBeHidden()
 
@@ -102,4 +100,36 @@ test('long rosters export as a two-column image', async ({ page }) => {
   expect(size.height).toBeLessThan(1800)
   await expect(page.locator('.roster-columns')).toHaveCount(0)
   await expect(page.locator('.roster-row')).toHaveCount(30)
+})
+
+test('names typed into empty seats fill the car and join the roster', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('接龙原文').fill('手填测试\n1. 示例甲 1235678\n2. 示例乙 1257')
+  const run = page.getByRole('button', { name: '开始排车' })
+  await run.click()
+  await expect(page.locator('.summary')).toHaveText('2车🌧️368')
+  for (const [position, name] of [['3', '小王'], ['6', '小王'], ['8', '小李']]) {
+    const input = page.getByLabel('第2车' + position + '号填写名字')
+    await input.fill(name)
+    await input.press('Enter')
+  }
+  await expect(page.locator('.summary')).toHaveText('2车')
+  await expect(page.locator('.roster-row')).toHaveCount(4)
+  await expect(page.locator('.sequence')).toHaveText(['1.', '2.', '3.', '4.'])
+  await expect(page.locator('.roster-row').nth(2)).toContainText(/小王\s*36/)
+  await expect(page.locator('.roster-row').nth(2).locator('.continuous')).toHaveCount(1)
+  await expect(page.locator('.roster-row').nth(3)).toContainText(/小李\s*8/)
+
+  await page.getByRole('button', { name: '撤销调整' }).click()
+  await expect(page.locator('.summary')).toHaveText('2车🌧️8')
+  await expect(page.getByLabel('第2车8号填写名字')).toHaveValue('')
+
+  await page.getByRole('button', { name: '导出彩色长图' }).click()
+  await expect(page.getByRole('dialog', { name: '导出图片' })).toBeVisible()
+  await page.getByRole('button', { name: '关闭' }).click()
+
+  await run.click()
+  await expect(page.locator('.summary')).toHaveText('2车🌧️368')
+  await expect(page.locator('.roster-row')).toHaveCount(2)
+  await expect(page.getByLabel('第2车3号填写名字')).toHaveValue('')
 })

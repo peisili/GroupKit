@@ -6,7 +6,7 @@ import { parseChain } from '../src/core/parser.ts'
 import { analyzeDemand } from '../src/core/statistics.ts'
 import { DEFAULT_POSITIONS } from '../src/core/types.ts'
 import { summarizeCars, validateArrangement } from '../src/core/validator.ts'
-import type { ArrangementSettings, Assignment, Car } from '../src/core/types.ts'
+import type { ArrangementSettings, Assignment, Car, ManualSeat } from '../src/core/types.ts'
 
 function people(claims: string[], settings: ArrangementSettings) {
   const parsed = parseChain(claims.map((claim, i) => `${i + 1}. 示例${i} ${claim}`).join('\n'), settings.positions)
@@ -336,5 +336,33 @@ describe('priority fairness and independent six inventory', () => {
     const result = arrange(participants, settings)
     expect(result.inventorySix).toHaveLength(1)
     expect(result.validation.summary).toMatchObject({ label: '1车🌧️8', assignedCount: 2, fullCount: 0 })
+  })
+})
+
+describe('manual seats', () => {
+  const positions = ['1', '2', '3']
+  const settings = { positions }
+  const participants = people(['123', '12'], settings)
+  const cars: Car[] = [
+    { assignments: positions.map((position, claimIndex) => ({ participantId: participants[0].id, position, claimIndex })) },
+    { assignments: ['1', '2'].map((position, claimIndex) => ({ participantId: participants[1].id, position, claimIndex })) },
+  ]
+
+  it('counts a typed name as filling the seat', () => {
+    expect(validateArrangement(participants, settings, cars).summary.label).toBe('2车🌧️3')
+    const result = validateArrangement(participants, settings, cars, undefined, [], [{ car: 1, position: '3', name: '小王' }])
+    expect(result.valid).toBe(true)
+    expect(result.summary.label).toBe('2车')
+    expect(result.summary.fullCount).toBe(2)
+    expect(result.summary.assignedCount).toBe(6)
+  })
+
+  it('rejects typed names on occupied, repeated, missing or empty seats', () => {
+    const codes = (seats: ManualSeat[]) => validateArrangement(participants, settings, cars, undefined, [], seats)
+      .issues.map(({ code }) => code)
+    expect(codes([{ car: 1, position: '1', name: '小王' }])).toEqual(['duplicate-position'])
+    expect(codes([{ car: 1, position: '3', name: '小王' }, { car: 1, position: '3', name: '小李' }])).toEqual(['duplicate-position'])
+    expect(codes([{ car: 2, position: '3', name: '小王' }])).toEqual(['invalid-manual-seat'])
+    expect(codes([{ car: 1, position: '3', name: '  ' }])).toEqual(['invalid-manual-seat'])
   })
 })

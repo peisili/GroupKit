@@ -49,3 +49,10 @@ export type InventorySix = Assignment & { position: "6"; claimIndex: number }
 export interface Car {
   assignments: Assignment[]
 }
+
+/** A name typed into an empty seat by hand; not part of the signup list. */
+export interface ManualSeat {
+  car: number
+  position: Position
+  name: string
+}

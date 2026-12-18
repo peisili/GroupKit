@@ -118,6 +118,8 @@ summary { cursor: pointer; font-weight: 650; font-size: .88rem; color: var(--mut
 .seat-name { text-align: left; flex: 1; min-width: 0; overflow-wrap: anywhere }
 .seat-name:disabled { opacity: 1 }
 .seat-name[aria-pressed=true] { background: #e5f3ee; border-color: var(--accent) }
+.seat-name.compact { flex: none }
+.seat-input { flex: 1; min-width: 0; font-size: 1rem }
 .seat select { width: 76px }
 .seat button, .seat select { font-size: .85rem }
 .actions { margin-top: 10px }

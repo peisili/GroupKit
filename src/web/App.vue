@@ -5,7 +5,7 @@ import { arrange } from '../core/optimizer'
 import { parseChain } from '../core/parser'
 import { analyzeDemand } from '../core/statistics'
 import { DEFAULT_POSITIONS } from '../core/types'
-import type { Car, InventorySix, Temperature } from '../core/types'
+import type { Car, InventorySix, ManualSeat, Temperature } from '../core/types'
 import { validateArrangement } from '../core/validator'
 import { renderRosterImage, carColor, inventoryColor, carLabel } from './image'
 import sample from '../../examples/sample.txt?raw'
@@ -13,6 +13,7 @@ import sample from '../../examples/sample.txt?raw'
 interface Draft {
   prioritizeSix?: boolean
   inventorySix?: InventorySix[]
+  manualSeats?: ManualSeat[]
   raw: string
   positionText: string
   carCount: number | null
@@ -30,7 +31,7 @@ function restore() {
 const saved = restore()
 const draft = ref<Draft>(saved?.draft ?? clone(initial))
 const history = ref<Draft[]>(saved?.history ?? [])
-const undoStack = ref<Pick<Draft, 'cars' | 'locks'>[]>([])
+const undoStack = ref<Pick<Draft, 'cars' | 'locks' | 'manualSeats'>[]>([])
 const message = ref('')
 const selected = ref<{ car: number; position: string } | null>(null)
 const busy = ref(false)
@@ -58,8 +59,9 @@ const demand = computed(() => {
   catch { return null }
 })
 const inventory = computed(() => draft.value.inventorySix ?? [])
+const manualSeats = computed(() => draft.value.manualSeats ?? [])
 const validation = computed(() => draft.value.cars && validateArrangement(
-  people.value, settings.value, draft.value.cars, undefined, inventory.value,
+  people.value, settings.value, draft.value.cars, undefined, inventory.value, manualSeats.value,
 ))
 const roster = ref<HTMLElement | null>(null)
 const rosterTitle = computed(() => preview.value.parsed?.title || '接龙排车')
@@ -80,8 +82,24 @@ const rows = computed(() => people.value.map((person) => {
   const fullCar = car !== undefined && cells.every((cell) => cell.car === car) ? car : undefined
   const unassigned = cells.every((cell) => cell.car === undefined && !cell.inventory)
   const suffix = person.originalClaim.slice(rawClaim.length).trim()
-  return { person, cells, fullCar, unassigned, suffix }
-}))
+  return { person: { id: person.id, sequence: person.sequence, nickname: person.nickname }, cells, fullCar, unassigned, suffix }
+}).concat(manualRows.value))
+// Names typed into empty seats follow the signup list, numbered on from the last sequence and merged by name.
+const manualRows = computed(() => {
+  const numbers = people.value.map(({ sequence }) => parseInt(sequence.normalize('NFKC'), 10)).filter(Number.isFinite)
+  let next = (numbers.length ? Math.max(...numbers) : people.value.length) + 1
+  const order = (seat: ManualSeat) => seat.car * positions.value.length + positions.value.indexOf(seat.position)
+  const byName = new Map<string, ManualSeat[]>()
+  for (const seat of [...manualSeats.value].sort((a, b) => order(a) - order(b))) {
+    const name = seat.name.trim()
+    byName.set(name, [...byName.get(name) ?? [], seat])
+  }
+  return [...byName].map(([nickname, seats]) => {
+    const cells = seats.map(({ car, position }) => ({ position, label: position, car: car as number | undefined, inventory: false, extra: false }))
+    const fullCar = cells.every((cell) => cell.car === cells[0].car) ? cells[0].car : undefined
+    return { person: { id: 'manual:' + nickname, sequence: String(next++), nickname }, cells, fullCar, unassigned: false, suffix: '' }
+  })
+})
 const legend = computed(() => (draft.value.cars ?? []).map((_, car) => car))
 const inventoryNote = computed(() => settings.value.prioritizeSix ? '额外库存6号 ' + inventory.value.length + ' / ' + INVENTORY_SIX_CAPACITY + ' 份' : '')
 const resultDetail = computed(() => {
@@ -101,6 +119,7 @@ watch([draft, history], () => {
 function invalidate() {
   draft.value.cars = null
   draft.value.inventorySix = []
+  draft.value.manualSeats = []
   draft.value.locks = []
   undoStack.value = []
   selected.value = null
@@ -133,6 +152,7 @@ async function run() {
     const result = arrange(people.value, settings.value)
     draft.value.cars = result.cars
     draft.value.inventorySix = result.inventorySix
+    draft.value.manualSeats = []
     undoStack.value = []
     selected.value = null
     message.value = result.searchLimited ? '搜索已达到上限，已显示当前找到的方案。' : '排车完成'
@@ -144,9 +164,23 @@ function name(id: string) { return people.value.find((person) => person.id === i
 function occupant(car: number, position: string) {
   return draft.value.cars?.[car]?.assignments.find((assignment) => assignment.position === position)
 }
+function manualName(car: number, position: string) {
+  return manualSeats.value.find((seat) => seat.car === car && seat.position === position)?.name ?? ''
+}
+function withoutManual(car: number, position: string) {
+  return manualSeats.value.filter((seat) => seat.car !== car || seat.position !== position)
+}
+function setManual(car: number, position: string, value: string) {
+  const name = value.trim()
+  if (!draft.value.cars || occupant(car, position) || name === manualName(car, position)) return
+  checkpoint()
+  draft.value.manualSeats = [...withoutManual(car, position), ...name ? [{ car, position, name }] : []]
+  message.value = name ? '已填写第 ' + (car + 1) + ' 车 ' + position + ' 号' : '已清空第 ' + (car + 1) + ' 车 ' + position + ' 号'
+  if (validation.value?.valid) saveHistory()
+}
 function slotKey(car: number, position: string) { return car + ':' + position }
 function locked(car: number, position: string) { return draft.value.locks.includes(slotKey(car, position)) }
-function checkpoint() { undoStack.value.push(clone({ cars: draft.value.cars, locks: draft.value.locks })) }
+function checkpoint() { undoStack.value.push(clone({ cars: draft.value.cars, locks: draft.value.locks, manualSeats: manualSeats.value })) }
 function toggleLock(car: number, position: string) {
   checkpoint()
   const key = slotKey(car, position)
@@ -178,6 +212,8 @@ function selectSlot(car: number, position: string) {
   cars[car].assignments = cars[car].assignments.filter((item) => item.position !== position)
   if (target) cars[from.car].assignments.push(target)
   cars[car].assignments.push(source)
+  const typed = manualName(car, position)
+  if (typed) draft.value.manualSeats = [...withoutManual(car, position), { car: from.car, position, name: typed }]
   message.value = validation.value?.valid ? '已调整分配' : '调整后存在冲突，请检查校验结果。'
   if (validation.value?.valid) saveHistory()
 }
@@ -189,7 +225,10 @@ function setSlot(car: number, position: string, value: string) {
   if (value !== 'remove' && !assignment) return
   checkpoint()
   cars[car].assignments = cars[car].assignments.filter((item) => item.position !== position)
-  if (assignment) cars[car].assignments.push(assignment)
+  if (assignment) {
+    cars[car].assignments.push(assignment)
+    draft.value.manualSeats = withoutManual(car, position)
+  }
   selected.value = null
   message.value = validation.value?.valid ? '已调整分配' : '调整后存在冲突，请检查校验结果。'
   if (validation.value?.valid) saveHistory()
@@ -217,37 +256,18 @@ const carLines = computed(() => validation.value?.summary.details.map(({ carNumb
   title: '第 ' + carNumber + ' 车' + (missing.length ? ' · 缺 ' + missing.join('、') : ' · 已满'),
   seats: positions.value.map((position) => {
     const assignment = occupant(carNumber - 1, position)
-    return position + '号 ' + (assignment ? name(assignment.participantId) + (assignment.claimIndex === null ? '（补）' : '') : '空')
+    return position + '号' + (assignment ? ' ' + name(assignment.participantId) + (assignment.claimIndex === null ? '（补）' : '') : '')
   }),
 })) ?? [])
-const exported = ref<{ url: string; file: File; shareable: boolean } | null>(null)
+const exported = ref<{ url: string } | null>(null)
 async function download() {
   if (!roster.value) return
   try {
     const blob = await renderRosterImage(roster.value)
-    const file = new File([blob], 'GroupKit.jpg', { type: 'image/jpeg' })
     closeExport()
-    exported.value = {
-      url: URL.createObjectURL(blob),
-      file,
-      shareable: typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] }),
-    }
+    exported.value = { url: URL.createObjectURL(blob) }
     message.value = ''
   } catch (error) { message.value = (error as Error).message }
-}
-async function shareImage() {
-  if (!exported.value) return
-  try { await navigator.share({ files: [exported.value.file] }) }
-  catch (error) {
-    if ((error as Error).name !== 'AbortError') message.value = '分享失败，可以长按图片存储或转发。'
-  }
-}
-function saveImage() {
-  if (!exported.value) return
-  const link = document.createElement('a')
-  link.href = exported.value.url
-  link.download = exported.value.file.name
-  link.click()
 }
 function closeExport() {
   if (exported.value) URL.revokeObjectURL(exported.value.url)
@@ -371,7 +391,12 @@ function load(item: Draft) {
             <h4 :style="{ background: carColor(index) }">{{ car.title }}</h4>
             <div class="seat" v-for="(position, seatIndex) in positions" :key="position">
               <button class="seat-name" :disabled="locked(index, position) || (selected ? selected.position !== position : !occupant(index, position))"
+                :class="{ compact: !occupant(index, position) }"
                 :aria-pressed="selected?.car === index && selected.position === position" @click="selectSlot(index, position)">{{ car.seats[seatIndex] }}</button>
+              <input v-if="!occupant(index, position)" class="seat-input" :value="manualName(index, position)"
+                :aria-label="'第' + (index + 1) + '车' + position + '号填写名字'" placeholder="空位，可填写名字" enterkeyhint="done"
+                @change="setManual(index, position, ($event.target as HTMLInputElement).value)"
+                @keydown.enter="($event.target as HTMLInputElement).blur()">
               <button v-if="occupant(index, position)" @click="toggleLock(index, position)">{{ locked(index, position) ? '解锁' : '锁定' }}</button>
               <select v-if="!locked(index, position) && (occupant(index, position) || availableClaims(position).length)" :aria-label="'调整第' + (index + 1) + '车' + position + '号'"
                 value="" @change="setSlot(index, position, ($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
@@ -389,8 +414,6 @@ function load(item: Draft) {
           <div class="export-image"><img :src="exported.url" alt="彩色接龙长图"></div>
           <p class="hint">长按图片可存储到照片或转发</p>
           <div class="actions">
-            <button v-if="exported.shareable" class="primary" @click="shareImage">分享</button>
-            <button @click="saveImage">下载</button>
             <button @click="closeExport">关闭</button>
           </div>
         </div>
