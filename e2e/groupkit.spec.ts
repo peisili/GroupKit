@@ -30,6 +30,7 @@ test('correct, arrange, adjust and restore a chain', async ({ page }) => {
   await firstCar.locator('.seat-name').first().click()
   await page.locator('.car').nth(1).locator('.seat-name').first().click()
   await expect(page.getByText('分配存在冲突')).toBeVisible()
+  await expect(page.locator('.diagnostics').getByText('排车规则说明')).toBeVisible()
   await page.getByRole('button', { name: '撤销调整' }).click()
   await page.getByText('排车诊断', { exact: true }).click()
   await expect(page.getByText('独立校验通过')).toBeVisible()
@@ -155,7 +156,7 @@ test('clear empties the chain and its result but keeps settings', async ({ page 
   await expect(clear).toBeDisabled()
 })
 
-test('shows the second round for A in diagnostics', async ({ page }) => {
+test('shows fixed rules without allocation logs or saved debug data', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('接龙原文').fill(`#接龙
 分轮测试
@@ -172,5 +173,22 @@ test('shows the second round for A in diagnostics', async ({ page }) => {
   await page.getByRole('spinbutton', { name: '指定车数' }).fill('2')
   await page.getByRole('button', { name: '开始排车' }).click()
   await page.getByText('排车诊断', { exact: true }).click()
-  await expect(page.locator('.diagnostics li').filter({ hasText: /阶段 2 · 第 2 轮 · A 获得 [123] 号/ })).toBeVisible()
+  const diagnostics = page.locator('.diagnostics')
+  await expect(diagnostics.getByText('排车规则说明')).toBeVisible()
+  await expect(diagnostics).toContainText('3. 带位优先不等于包下所有热位：每轮每位带位者最多分到一个热位，一轮分完再分下一轮。带位者都分完后，剩余热位按接龙顺序分给其他人。')
+  await expect(diagnostics).not.toContainText(/阶段 2|第 1 轮|未分配认领/)
+  const saved = await page.evaluate(() => localStorage.getItem('groupkit-v2'))
+  expect(JSON.parse(saved!).history).toHaveLength(1)
+  expect(saved).not.toMatch(/"explanation"|"searchStats"/)
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('groupkit-v2')!)
+    data.draft.explanation = { awards: [], rejected: [] }
+    data.history[0].explanation = data.draft.explanation
+    localStorage.setItem('groupkit-v2', JSON.stringify(data))
+  })
+  await page.reload()
+  await expect(page.locator('.summary')).toHaveText('2车')
+  const restored = await page.evaluate(() => localStorage.getItem('groupkit-v2'))
+  expect(JSON.parse(restored!).history).toHaveLength(1)
+  expect(restored).not.toMatch(/"explanation"|"searchStats"/)
 })

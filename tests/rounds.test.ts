@@ -50,12 +50,10 @@ it('B exchanges X to seat 2 so Y wins in the same round', () => {
 4. P 3
 5. Q 7
 6. R 8`, 1, true)
-  expect(r.rounds(2)).toEqual(['X1'])
-  expect(r.awards.filter(a => a.stage === 2).map(a => a.position)).toEqual(['2'])
+  expect(r.rounds(2)).toEqual(['X1', 'Y1'])
+  expect(r.awards.filter(a => a.stage === 2).map(a => a.position)).toEqual(['2', '1'])
   expect(r.rounds(1).sort()).toEqual(['Y1', 'Z1'])
   expect(r.inventorySix).toHaveLength(1)
-  expect(r.rounds(3)).toEqual(['Y1'])
-  expect(r.awards.find(a => a.stage === 3)?.position).toBe('1')
 })
 
 it('C distributes 2+2 and the independent validator rejects 3+1', () => {
@@ -96,11 +94,11 @@ it('treats an exactly sufficient six as a normal cold contribution', () => {
   expect(r.rounds(3)).toEqual([])
 })
 
-it('shares within the secondary tier in order up to the stock boundary', () => {
+it('shares in the unified round in order up to the stock boundary', () => {
   const r = run('1. A 6123\n2. B 6123\n3. C 6123\n4. D 6123\n5. P 578', 1, true)
   expect(r.demand.sixMode).toBe('secondary')
   expect(r.rounds(1).sort()).toEqual(['A1', 'B1', 'C1', 'D1'])
-  expect(r.rounds(3)).toEqual(['A1', 'B1', 'C1'])
+  expect(r.rounds(2)).toEqual(['A1', 'B1', 'C1'])
 })
 
 it('uses chain order for all hot claims above the stock boundary without six priority', () => {
@@ -137,7 +135,7 @@ it('matches exhaustive owner enumeration for every pair of nonempty hot subsets'
       let rank = ''
       for (let k = 1; k <= 3; k++) {
         const x = Number(counts[0] >= k), y = Number(counts[1] >= k)
-        rank += [x + y, x, y].join('')
+        rank += [x, y].join('')
       }
       rank += counts.slice(2).join('')
       if (rank > best) { best = rank; expected = counts }
@@ -148,10 +146,10 @@ it('matches exhaustive owner enumeration for every pair of nonempty hot subsets'
   }
 })
 
-it('alternates cold and secondary in each of two rounds', () => {
+it('uses one contribution order in each of two rounds', () => {
   const r = run('1. A 51237\n2. B 61237\n3. C 6\n4. P 8', 1, true)
   expect(r.awards.filter(a => a.stage > 1).map(a => [a.nickname, a.stage, a.round]))
-    .toEqual([['A', 2, 1], ['B', 3, 1], ['A', 2, 2], ['B', 3, 2]])
+    .toEqual([['A', 2, 1], ['B', 2, 1], ['A', 2, 2], ['B', 2, 2]])
 })
 
 it('does not give cold priority for a carried seat', () => {
@@ -195,4 +193,54 @@ it('detects a stage-four skip that requires exchanging the existing 5 first', ()
   }))
   const result = validateArrangement(participants, { positions }, cars)
   expect(result.issues).toContainEqual(expect.objectContaining({ code: 'priority-skip' }))
+})
+
+it('E1 orders 36 > 66 > 3 > 6 even when the chain is reversed', () => {
+  const raw = '1. D 61\n2. C 31\n3. B 661\n4. A 361\n5. P 2578\n6. Q 2578'
+  const two = run(raw, 2, true)
+  expect(two.rounds(2)).toEqual(['A1', 'B1'])
+  expect(run(raw + '\n7. R 23578', 3, true).rounds(2)).toEqual(['A1', 'B1', 'C1'])
+  // Earlier D with one secondary contribution must not displace A.
+  const wrong = two.cars.map(c => ({ assignments: c.assignments.map(a =>
+    a.position === '1' && a.participantId === two.participants[3].id
+      ? { ...a, participantId: two.participants[0].id, claimIndex: 1 } : a) }))
+  expect(validateArrangement(two.participants, two.settings, wrong, 2, two.inventorySix).issues)
+    .toContainEqual(expect.objectContaining({ code: 'round-fairness' }))
+})
+
+it('E2 keeps a two-cold contributor to one hot award per round', () => {
+  const r = run('1. A 3512\n2. B 712\n3. P 68')
+  expect(r.rounds(2)).toEqual(['A1', 'B1'])
+})
+
+it('E3 prioritizes the strongest contributor over greater first-round coverage', () => {
+  const raw = '1. A 3561\n2. B 328\n3. C 528\n4. D 71\n5. E 71\n6. F 8\n7. G 6可带\n8. H 6'
+  const { participants, issues } = parseChain(raw, positions)
+  expect(issues).toEqual([])
+  const settings = { positions, carCount: 2, prioritizeSix: true }
+  const r = arrange(participants, settings)
+  expect(r.searchLimited).toBe(false)
+  expect(r.validation.issues).toEqual([])
+  expect(r.validation.summary.fullCount).toBe(1)
+  expect(r.explanation.awards.filter(a => a.stage === 2).map(a => a.nickname)).toEqual(['A', 'B', 'D'])
+  // B and C cannot both fit alongside A: 35, 32, 52 form a triangle.
+  // Without A's 35, B/C/D/E can all win, with G carrying 5 in car one.
+  const alternative = ['DBBGGDB', 'ECCHEC'].map((row, car) => ({
+    assignments: [...row].map((name, i) => {
+      const p = participants.find(person => person.nickname === name)!
+      const position = (car ? ['1', '2', '5', '6', '7', '8'] : positions)[i]
+      return { participantId: p.id, position, claimIndex: position === '5' && name === 'G'
+        ? null : p.positions.indexOf(position) }
+    }),
+  }))
+  const check = validateArrangement(participants, settings, alternative, 2,
+    [{ participantId: participants[0].id, position: '6', claimIndex: 2 }], [], false)
+  expect(check.issues).toEqual([])
+  expect(check.summary.fullCount).toBe(1)
+})
+
+it('E4 gives four secondary copies priority over three real cold copies', () => {
+  const r = run('1. A 333111\n2. B 6666111\n3. P 2578\n4. Q 2578\n5. R 2578', 3, true)
+  expect(r.rounds(2)).toEqual(['B1', 'A1', 'B2'])
+  expect(r.rounds(1)).toHaveLength(4)
 })

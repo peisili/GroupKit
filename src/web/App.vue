@@ -4,14 +4,20 @@ import { INVENTORY_SIX_CAPACITY } from '../core/inventory'
 import { arrange } from '../core/optimizer'
 import { parseChain } from '../core/parser'
 import { analyzeDemand } from '../core/statistics'
-import { DEFAULT_POSITIONS } from '../core/types'
-import type { AllocationExplanation, Car, InventorySix, ManualSeat, Temperature } from '../core/types'
+import { DEFAULT_POSITIONS, PRIORITY_POSITION } from '../core/types'
+import type { Car, InventorySix, ManualSeat, Temperature } from '../core/types'
 import { validateArrangement } from '../core/validator'
 import { renderRosterImage, carColor, inventoryColor, carLabel } from './image'
 import sample from '../../examples/sample.txt?raw'
 
+const ruleText = `1. 优先齐车，尽量让更多位置上车。
+2. 带冷位优先，具体冷热位根据当次接龙情况决定。
+3. 带位优先不等于包下所有热位：每轮每位带位者最多分到一个热位，一轮分完再分下一轮。带位者都分完后，剩余热位按接龙顺序分给其他人。
+4. 带得越多越优先。部分车会开启带6优先，具体以当车说明为准；带的数量相同时，带冷位优先于带6。
+5. 同等条件下，接龙靠前的优先。
+6. 多位认领尽量安排在同一车，能接受拆车请标注「可拆」，愿意额外多带一个位置请标注「可带」。`
+
 interface Draft {
-  explanation?: AllocationExplanation
   prioritizeSix?: boolean
   inventorySix?: InventorySix[]
   manualSeats?: ManualSeat[]
@@ -26,7 +32,14 @@ const key = 'groupkit-v2'
 const initial: Draft = { raw: '', positionText: DEFAULT_POSITIONS.join(''), carCount: null, temperatures: {}, cars: null, locks: [] }
 function restore() {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? 'null') as { draft: Draft; history: Draft[] } | null
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const data = JSON.parse(raw, (name, value) =>
+      name === 'explanation' || name === 'searchStats' ? undefined : value) as { draft: Draft; history: Draft[] }
+    if (raw.includes('"explanation"') || raw.includes('"searchStats"')) {
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch { /* Keep the restored draft in memory. */ }
+    }
+    return data
   } catch { return null }
 }
 const saved = restore()
@@ -103,7 +116,7 @@ const manualRows = computed(() => {
   })
 })
 const legend = computed(() => (draft.value.cars ?? []).map((_, car) => car))
-const inventoryNote = computed(() => settings.value.prioritizeSix ? '额外库存6号 ' + inventory.value.length + ' / ' + INVENTORY_SIX_CAPACITY + ' 份' : '')
+const inventoryNote = computed(() => settings.value.prioritizeSix ? '额外库存' + PRIORITY_POSITION + '号 ' + inventory.value.length + ' / ' + INVENTORY_SIX_CAPACITY + ' 份' : '')
 const resultDetail = computed(() => {
   const summary = validation.value?.summary
   if (!summary) return ''
@@ -119,7 +132,6 @@ watch([draft, history], () => {
 }, { deep: true })
 
 function invalidate() {
-  draft.value.explanation = undefined
   draft.value.cars = null
   draft.value.inventorySix = []
   draft.value.manualSeats = []
@@ -158,7 +170,6 @@ async function run() {
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
   try {
     const result = arrange(people.value, settings.value)
-    draft.value.explanation = result.explanation
     draft.value.cars = result.cars
     draft.value.inventorySix = result.inventorySix
     draft.value.manualSeats = []
@@ -327,7 +338,7 @@ function load(item: Draft) {
             <label v-if="fixed">指定车数<input v-model.number="draft.carCount" type="number" min="1" max="1000" @input="invalidate"></label>
           </div>
           <label class="switch-row">
-            <span><strong>带6优先</strong><small>启用 {{ INVENTORY_SIX_CAPACITY }} 份额外6号库存</small></span>
+            <span><strong>带{{ PRIORITY_POSITION }}优先</strong><small>启用 {{ INVENTORY_SIX_CAPACITY }} 份额外{{ PRIORITY_POSITION }}号库存</small></span>
             <input v-model="draft.prioritizeSix" role="switch" type="checkbox" @change="invalidate">
           </label>
           <details class="advanced">
@@ -343,7 +354,7 @@ function load(item: Draft) {
               <label v-for="[position, count] in demand.counts" :key="position">
                 <span><b>{{ position }}号</b> {{ count }} 人次</span>
                 <select :aria-label="position + '号冷热位'" :value="draft.temperatures[position] || 'auto'" @change="temperature(position, ($event.target as HTMLSelectElement).value)">
-                  <option value="auto">自动 · {{ position === '6' && demand.sixMode === 'secondary' ? '次一级冷位' : temperatureLabels[demand.temperatures.get(position)!] }}</option>
+                  <option value="auto">自动 · {{ position === PRIORITY_POSITION && demand.sixMode === 'secondary' ? '次一级冷位' : temperatureLabels[demand.temperatures.get(position)!] }}</option>
                   <option value="hot">{{ temperatureLabels.hot }}</option><option value="cold">{{ temperatureLabels.cold }}</option><option value="balanced">{{ temperatureLabels.balanced }}</option>
                 </select>
               </label>
@@ -360,26 +371,19 @@ function load(item: Draft) {
         <p class="hint">{{ demand?.activeCount }} / {{ people.length }} 人有认领 · {{ demand?.totalClaims }} 份认领 · 已分配 {{ validation.summary.assignedCount }} 个车内位置</p>
         <div class="demand-line" v-if="demand">
           <span v-for="[position, count] in demand.counts" :key="position" :class="demand.temperatures.get(position)">
-            {{ position }}号 {{ count }}份 · {{ position === '6' && demand.sixMode === 'secondary' ? '次一级冷位' : temperatureLabels[demand.temperatures.get(position)!] }}
+            {{ position }}号 {{ count }}份 · {{ position === PRIORITY_POSITION && demand.sixMode === 'secondary' ? '次一级冷位' : temperatureLabels[demand.temperatures.get(position)!] }}
           </span>
         </div>
-        <p v-if="inventoryNote" class="hint">{{ inventoryNote }} · 独立于车内6号</p>
-        <div v-if="!validation.valid" class="check error">
-          <strong>分配存在冲突</strong>
-          <ul><li v-for="(issue, index) in validation.issues" :key="index">{{ issue.message }}</li></ul>
-        </div>
-        <details class="diagnostics" v-else><summary>排车诊断</summary>
-          <p class="hint">独立校验通过</p>
-          <template v-if="draft.explanation">
-            <h3>自动排车时的分配记录</h3>
-            <ul><li v-for="(a, i) in draft.explanation.awards" :key="i">
-              阶段 {{ a.stage }} · 第 {{ a.round }} 轮 · {{ a.nickname }} 获得 {{ a.position }} 号（{{ a.reason }}）
-            </li></ul>
-            <h3 v-if="draft.explanation.rejected.length">未分配认领</h3>
-            <ul><li v-for="(a, i) in draft.explanation.rejected" :key="i">
-              {{ a.nickname }} · {{ a.position }} 号（{{ a.reason }}）
-            </li></ul>
-          </template>
+        <p v-if="inventoryNote" class="hint">{{ inventoryNote }} · 独立于车内{{ PRIORITY_POSITION }}号</p>
+        <details class="diagnostics" :key="String(validation.valid)" :open="!validation.valid">
+          <summary>排车诊断</summary>
+          <p v-if="validation.valid" class="hint">独立校验通过</p>
+          <div v-else class="check error">
+            <strong>分配存在冲突</strong>
+            <ul><li v-for="(issue, index) in validation.issues" :key="index">{{ issue.message }}</li></ul>
+          </div>
+          <h3>排车规则说明</h3>
+          <p class="rule-text">{{ ruleText }}</p>
         </details>
       </section>
       <div v-if="validation" class="roster-block">
@@ -387,7 +391,7 @@ function load(item: Draft) {
           <h2>{{ rosterTitle }} {{ validation.summary.label }}</h2>
           <div class="legend" aria-label="车次颜色图例">
             <span v-for="car in legend" :key="car"><i :style="{ background: carColor(car) }"></i>{{ carLabel(car) }}</span>
-            <span v-if="inventoryNote"><i :style="{ background: inventoryColor }"></i>额外6</span>
+            <span v-if="inventoryNote"><i :style="{ background: inventoryColor }"></i>额外{{ PRIORITY_POSITION }}</span>
           </div>
           <div v-for="{ person, cells, fullCar, unassigned, suffix } in rows" :key="person.id"
             class="roster-row" :class="{ unassigned }">
@@ -398,7 +402,7 @@ function load(item: Draft) {
                 <strong>{{ person.nickname }}</strong>
                 <span v-for="(cell, index) in cells" :key="index"
                   :data-car="cell.car === undefined ? undefined : cell.car + 1"
-                  :aria-label="cell.label + (cell.inventory ? '，额外6' : cell.car === undefined ? '，未分配' : '，第' + (cell.car + 1) + '车')"
+                  :aria-label="cell.label + (cell.inventory ? '，额外' + PRIORITY_POSITION : cell.car === undefined ? '，未分配' : '，第' + (cell.car + 1) + '车')"
                   :class="{ mark: cell.inventory || (cell.car !== undefined && fullCar === undefined), stock: cell.inventory, separated: index > 0 && (cell.label.length > 1 || cells[index - 1].label.length > 1) }"
                   :style="{ background: cell.inventory ? inventoryColor : cell.car === undefined || fullCar !== undefined ? undefined : carColor(cell.car) }">{{ cell.label }}</span>
               </div>

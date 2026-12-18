@@ -1,3 +1,4 @@
+import { PRIORITY_POSITION } from './types.ts'
 import { allocateInventorySix } from './inventory.ts'
 import { claimGroups } from './rules.ts'
 import type { Demand } from './statistics.ts'
@@ -34,7 +35,7 @@ export function arrangementObjectives(
         }
         const person = people.get(participantId)!
         const temperature = demand.temperatures.get(position)
-        if (temperature === 'hot' && !(position === '6' && demand.sixMode === 'secondary')) {
+        if (temperature === 'hot' && !(position === PRIORITY_POSITION && demand.sixMode === 'secondary')) {
           hotCounts[person]++
         }
         if (temperature === 'cold') coldAllocated.add(person)

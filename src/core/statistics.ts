@@ -1,3 +1,4 @@
+import { PRIORITY_POSITION } from './types.ts'
 import { INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import type { ArrangementSettings, Participant, Position, Temperature } from './types.ts'
 
@@ -52,7 +53,7 @@ export function analyzeDemand(
     temperatures.set(position, settings.temperatures?.[position] ?? automatic)
   }
 
-  const sixCount = counts.get('6') ?? 0
+  const sixCount = counts.get(PRIORITY_POSITION) ?? 0
   const sixMode = !settings.prioritizeSix ? 'off' : sixCount <= target ? 'cold'
     : sixCount <= target + INVENTORY_SIX_CAPACITY ? 'secondary' : 'hot'
   return {

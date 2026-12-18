@@ -1,3 +1,4 @@
+import { PRIORITY_POSITION } from './types.ts'
 import { INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import { claimGroups, requiredClaims } from './rules.ts'
 import { analyzeDemand } from './statistics.ts'
@@ -102,16 +103,16 @@ export function validateArrangement(
 
   const inventoryClaims = new Map<string, Set<number>>()
   if (inventorySix.length > INVENTORY_SIX_CAPACITY || (inventorySix.length && !settings.prioritizeSix)) {
-    report('inventory-limit', '额外库存6号未启用或超过3份。')
+    report('inventory-limit', `额外库存${PRIORITY_POSITION}号未启用或超过3份。`)
   }
   for (const { participantId, position, claimIndex } of inventorySix) {
-    if (position !== '6' || !Number.isInteger(claimIndex) || people.get(participantId)?.positions[claimIndex] !== '6') {
-      report('invalid-inventory-claim', '额外库存须对应原始6号认领。')
+    if (position !== PRIORITY_POSITION || !Number.isInteger(claimIndex) || people.get(participantId)?.positions[claimIndex] !== PRIORITY_POSITION) {
+      report('invalid-inventory-claim', `额外库存须对应原始${PRIORITY_POSITION}号认领。`)
       continue
     }
     const claims = inventoryClaims.get(participantId) ?? new Set<number>()
     if (claims.has(claimIndex) || placed.get(participantId)?.has(claimIndex)) {
-      report('reused-claim', '同一份6号认领被重复使用。')
+      report('reused-claim', `同一份${PRIORITY_POSITION}号认领被重复使用。`)
     }
     claims.add(claimIndex)
     inventoryClaims.set(participantId, claims)
@@ -132,13 +133,14 @@ export function validateArrangement(
     }
   }
   if (checkFairness && !issues.length) {
-    const hot = (pos: string) => demand.temperatures.get(pos) === 'hot' && !(demand.sixMode === 'secondary' && pos === '6')
+    const hot = (pos: string) => demand.temperatures.get(pos) === 'hot' && !(demand.sixMode === 'secondary' && pos === PRIORITY_POSITION)
     const stats = participants.map((p, order) => {
       const indices = new Set([...placed.get(p.id)?.keys() ?? [], ...inventoryClaims.get(p.id) ?? []])
       const seats = [...indices].map(i => p.positions[i])
-      const stage = seats.some(pos => demand.temperatures.get(pos) === 'cold' && !(pos === '6' && demand.sixMode === 'secondary')) ? 2
-        : demand.sixMode === 'secondary' && seats.includes('6') ? 3 : 4
-      return { p, order, indices, stage, count: seats.filter(hot).length }
+      const secondary = (pos: string) => demand.sixMode === 'secondary' && pos === PRIORITY_POSITION
+      const cold = seats.filter(pos => !secondary(pos) && demand.temperatures.get(pos) === 'cold').length
+      const total = cold + p.positions.filter(secondary).length
+      return { p, order, indices, cold, total, stage: total ? 2 : 4, count: seats.filter(hot).length }
     })
     const owners = new Map(stats.map(row => [row.p.id, row]))
     for (const [car, { assignments }] of [...cars, { assignments: inventorySix }].entries()) {
@@ -151,9 +153,10 @@ export function validateArrangement(
           if (receiver.stage === 4) {
             if (!same || receiver.order > donor.order) continue
           } else if (donor.stage !== 4) {
-            // Within round k, cold precedes secondary. A later round cannot displace either.
-            const gap = receiver.stage < donor.stage || (same && receiver.order < donor.order) ? 1 : 2
-            if (donor.count - receiver.count < gap) continue
+            // Compare the recipient's next turn with the donor's last turn.
+            const priority = receiver.total - donor.total || receiver.cold - donor.cold ||
+              donor.order - receiver.order
+            if (receiver.count + 1 > donor.count || (receiver.count + 1 === donor.count && priority < 0)) continue
           }
           const possible = receiver.p.positions.some((pos, i) => {
             if (pos !== seat.position || receiver.indices.has(i)) return false

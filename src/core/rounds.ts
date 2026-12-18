@@ -1,3 +1,4 @@
+import { PRIORITY_POSITION } from './types.ts'
 import { claimGroups } from './rules.ts'
 import { allocateInventorySix, INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import { improveArrangement, MAX_CANDIDATES } from './local-search.ts'
@@ -12,10 +13,11 @@ export function distribute(people: readonly Participant[], settings: Arrangement
   seed: Car[], spend: () => boolean, explore: Explore, limited: () => boolean, valid: (cars: Car[]) => boolean,
   enter: (stage: number, label: string) => void) {
   const secondary = demand.sixMode === 'secondary'
-  const six = (pos: string) => secondary && pos === '6'
+  const six = (pos: string) => secondary && pos === PRIORITY_POSITION
   const needs = new Map<string, number>()
   const hot = (pos: string) => !six(pos) && demand.temperatures.get(pos) === 'hot'
   const cold = (pos: string) => !six(pos) && demand.temperatures.get(pos) === 'cold'
+  const secondaryCounts = new Map(people.map(p => [p.id, p.positions.filter(six).length]))
   const byId = new Map(people.map(p => [p.id, p]))
   const originals = people.flatMap(p => p.positions.map((position, claimIndex) =>
     ({ participantId: p.id, position, claimIndex })))
@@ -24,20 +26,23 @@ export function distribute(people: readonly Participant[], settings: Arrangement
     const inventorySix = allocateInventorySix(people, settings, demand, cars, needs)
     const all = [...cars.flatMap(c => c.assignments), ...inventorySix]
     const claims = all.filter(a => a.claimIndex !== null)
-    const contributors = new Set(claims.filter(a => cold(a.position)).map(a => a.participantId))
+    const contributions = new Map<string, number>()
+    for (const a of claims) {
+      if (cold(a.position)) contributions.set(a.participantId, (contributions.get(a.participantId) ?? 0) + 1)
+    }
+    const coldCount = (id: string) => contributions.get(id) ?? 0
     const sixes = claims.filter(a => six(a.position))
-    const holders = new Set(sixes.map(a => a.participantId))
-    const stage = (id: string) => contributors.has(id) ? 2 : holders.has(id) ? 3 : 4
+    const stage = (id: string) => coldCount(id) + secondaryCounts.get(id)! > 0 ? 2 : 4
     const seats = new Map<string, Assignment[]>()
     for (const a of claims) {
       if (!hot(a.position)) continue
       if (!seats.has(a.participantId)) seats.set(a.participantId, [])
       seats.get(a.participantId)!.push(a)
     }
-    return { cars, inventorySix, all, seats, stage, sixes }
+    return { cars, inventorySix, all, seats, stage, sixes, coldCount }
   }
   let plan = inspect(seed)
-  const sixRequired = secondary ? demand.counts.get('6')! : 0
+  const sixRequired = secondary ? demand.counts.get(PRIORITY_POSITION)! : 0
   if (plan.sixes.length < sixRequired && !limited()) {
     explore(cars => {
       const candidate = inspect(cars)
@@ -47,9 +52,9 @@ export function distribute(people: readonly Participant[], settings: Arrangement
   }
   const grants: Award[] = []
   const explanation: AllocationExplanation = { awards: [], rejected: [] }
-  const reasons = ['', '次一级冷位', '实际获得原始冷位', '实际获得6号且未获冷位', '剩余热位按接龙顺序']
+  const reasons = ['', '次一级冷位', '按贡献总数、原始冷位数和接龙顺序分轮', '', '剩余热位按接龙顺序']
   // A grant owns one seat, but its claim may move when a later round needs an exchange.
-  function commit(next: typeof plan, winners: Participant[] = [], stage = 0, round = 0) {
+  function commit(next: typeof plan, winner?: { p: Participant; stage: number; round: number }) {
     plan = next
     const stock = new Set<Assignment>(next.inventorySix)
     const used = new Map<string, number>()
@@ -58,25 +63,26 @@ export function distribute(people: readonly Participant[], settings: Arrangement
       const index = used.get(id) ?? 0
       const seat = next.seats.get(id)![index]
       used.set(id, index + 1)
-      Object.assign(grant, seat, { reason: reasons[grant.stage] + (stock.has(seat) ? '（额外6号）' : '') })
+      Object.assign(grant, seat, { reason: reasons[grant.stage] + (stock.has(seat) ? `（额外${PRIORITY_POSITION}号）` : '') })
     }
-    for (const p of winners) {
+    if (winner) {
+      const { p, stage, round } = winner
       const seat = next.seats.get(p.id)![needs.get(p.id)! - 1]
       grants.push({ ...seat, nickname: p.nickname, stage, round,
-        reason: reasons[stage] + (stock.has(seat) ? '（额外6号）' : '') })
+        reason: reasons[stage] + (stock.has(seat) ? `（额外${PRIORITY_POSITION}号）` : '') })
     }
     explanation.awards = next.sixes.map(a => ({ ...a, nickname: byId.get(a.participantId)!.nickname,
       stage: 1, round: 1, reason: reasons[1] + (stock.has(a) ? '（额外）' : '（车内）') }))
     explanation.awards.push(...grants)
   }
   commit(plan)
-  const stages = new Map<string, number>()
-  const slots = (pos: string) => seed.length + (pos === '6' && demand.sixMode === 'hot' ? INVENTORY_SIX_CAPACITY : 0)
+  const lockedCold = new Map<string, number>()
+  const slots = (pos: string) => seed.length + (pos === PRIORITY_POSITION && demand.sixMode === 'hot' ? INVENTORY_SIX_CAPACITY : 0)
   const capacity = settings.positions.filter(hot).reduce((sum, pos) => sum + slots(pos), 0)
   function fits(next: typeof plan, exact = false) {
     if (next.sixes.length < Math.min(sixRequired, plan.sixes.length)) return false
     for (const [id, count] of needs) {
-      if (next.stage(id) !== stages.get(id) || (next.seats.get(id)?.length ?? 0) < count) return false
+      if (next.coldCount(id) !== lockedCold.get(id) || (next.seats.get(id)?.length ?? 0) < count) return false
     }
     return !exact || [...next.seats].every(([id, seats]) => seats.length === needs.get(id))
   }
@@ -137,7 +143,7 @@ export function distribute(people: readonly Participant[], settings: Arrangement
   function transfer(start: typeof plan) {
     let next = start
     for (const [id, count] of needs) {
-      if (next.stage(id) !== stages.get(id)) return
+      if (next.coldCount(id) !== lockedCold.get(id)) return
       if ((next.seats.get(id)?.length ?? 0) >= count) continue
       const used = new Set(next.all.map(key))
       const options = originals.filter(a => a.participantId === id && hot(a.position) && !used.has(key(a))).reverse()
@@ -168,11 +174,10 @@ export function distribute(people: readonly Participant[], settings: Arrangement
     return fits(next) ? next : undefined
   }
 
-  function tryRound(winners: Participant[], stage: number, round: number) {
-    for (const p of winners) {
-      needs.set(p.id, (needs.get(p.id) ?? 0) + 1)
-      stages.set(p.id, stage)
-    }
+  function grant(p: Participant, stage: number, round: number, coldCount: number) {
+    const old = needs.get(p.id) ?? 0
+    needs.set(p.id, old + 1)
+    lockedCold.set(p.id, coldCount)
     const current = demand.sixMode === 'hot' ? inspect(plan.cars) : plan
     let witness = fits(current) ? current : undefined
     if (!witness && (limited() || matchable())) {
@@ -187,13 +192,13 @@ export function distribute(people: readonly Participant[], settings: Arrangement
       }
     }
     if (witness) {
-      commit(witness, winners, stage, round)
+      commit(witness, { p, stage, round })
       return true
     }
-    for (const p of winners) {
-      const old = needs.get(p.id)! - 1
-      if (old) needs.set(p.id, old)
-      else needs.delete(p.id)
+    if (old) needs.set(p.id, old)
+    else {
+      needs.delete(p.id)
+      lockedCold.delete(p.id)
     }
     return false
   }
@@ -209,45 +214,43 @@ export function distribute(people: readonly Participant[], settings: Arrangement
       failures.set(JSON.stringify([p.id, stage, pos]), '阶段 ' + stage + ' 第 ' + round + ' 轮，' + reason)
     }
   }
-  const pools = new Map<number, Participant[]>([[2, people.filter(p => p.positions.some(cold))]])
-  if (secondary) pools.set(3, people.filter(p => p.positions.includes('6')))
-  for (let round = 1; [...pools.values()].some(pool => pool.length); round++) {
-    for (const [stage, candidates] of pools) {
-      enter(stage, `阶段 ${stage} 第 ${round} 轮`)
-      const pool = candidates.filter(p => p.positions.filter(hot).length >= round &&
-        (!needs.has(p.id) || stages.get(p.id) === stage))
-      const winners: Participant[] = []
-      // Enumerate fixed-size subsets in chain order, starting at the largest possible size.
-      function choose(start: number, left: number): boolean {
-        if (!spend()) return false
-        if (!left) return tryRound(winners, stage, round)
-        for (let i = start; i <= pool.length - left && !limited(); i++) {
-          winners.push(pool[i])
-          if (choose(i + 1, left - 1)) return true
-          winners.pop()
-        }
-        return false
-      }
-      for (let n = Math.min(pool.length, capacity - grants.length); n && !limited(); n--) {
-        if (choose(0, n)) break
-      }
-      if (!winners.length && limited()) {
-        for (const p of pool) {
-          if (grants.length === capacity) break
-          if (tryRound([p], stage, round)) winners.push(p)
-        }
-      }
-      for (const p of pool) if (!winners.includes(p)) reject(p, stage, round)
-      pools.set(stage, winners)
+  // A signup is only an upper bound on cold contribution. Try its strongest
+  // feasible rank first, counting only original seats in the witness. Split
+  // or repeated groups may still qualify later with fewer actual cold seats.
+  const candidates = people.flatMap((p, order) => {
+    const heat = p.positions.filter(hot).length
+    if (!heat) return []
+    const extra = secondaryCounts.get(p.id)!
+    const max = p.positions.filter(cold).length
+    const partial = p.splittable || claimGroups(p).length > 1 ||
+      (demand.sixMode === 'cold' && p.positions.includes(PRIORITY_POSITION))
+    const min = partial ? 0 : max
+    return Array.from({ length: max - min + 1 }, (_, i) => ({
+      p, order, heat, coldCount: max - i, total: max - i + extra,
+    })).filter(row => row.total > 0)
+  }).sort((a, b) => b.total - a.total || b.coldCount - a.coldCount || a.order - b.order)
+
+  let pool = candidates
+  for (let round = 1; pool.length; round++) {
+    const winners: typeof candidates = []
+    for (const row of pool) {
+      const { p, coldCount, heat } = row
+      if ((needs.get(p.id) ?? 0) >= round) continue
+      enter(2, `阶段 2 第 ${round} 轮 ${p.id}`)
+      if (!limited() && grants.length < capacity) spend()
+      if (grants.length < capacity && grant(p, 2, round, coldCount)) {
+        if (heat > round) winners.push(row)
+      } else reject(p, 2, round)
     }
+    pool = winners
   }
   for (const p of people) {
-    if (needs.has(p.id) || (secondary && p.positions.includes('6'))) continue
+    if (needs.has(p.id) || (secondary && p.positions.includes(PRIORITY_POSITION))) continue
     const singleGroup = !p.splittable && new Set(p.positions).size === p.positions.length
     if (singleGroup && plan.stage(p.id) === 2) continue
     for (let i = 0; i < p.positions.filter(hot).length; i++) {
       enter(4, `阶段 4 ${p.id} 第 ${i + 1} 份`)
-      if (grants.length === capacity || !tryRound([p], 4, 1)) {
+      if (grants.length === capacity || !grant(p, 4, 1, 0)) {
         reject(p, 4, 1)
         break
       }
@@ -262,16 +265,28 @@ export function distribute(people: readonly Participant[], settings: Arrangement
       && demand.temperatures.get(a.position) === 'hot')).length
     return [full, filledHot, completeGroups, -splits, assigned - extras, assigned]
   }
-  // Without carries or stock the hot seat total is fixed. Every non-hot
-  // claim is an upper bound on one more seat. A group cannot be complete if
-  // it needs more hot seats than its owner was granted across all groups.
+  // With no carries and all independent stock accounted for, the number of
+  // seats is bounded by grants plus the available non-hot claims. Each complete
+  // group consumes its own hot claims, even for repeated bundles.
   function optimal(cars: Car[]) {
-    if (settings.prioritizeSix || demand.carryCount) return false
-    const { full, assigned, splits, completeGroups } = objective(cars)
+    if (demand.sixMode === 'hot' || demand.carryCount) return false
+    const stock = allocateInventorySix(people, settings, demand, cars, needs)
+    const { full, assigned, splits, completeGroups } = objective(cars, stock)
     if (full < Math.min(demand.fullCarUpperBound, cars.length) || splits) return false
-    if (assigned !== grants.length + originals.filter(a => !hot(a.position)).length) return false
-    const upper = people.reduce((sum, p) => sum + claimGroups(p).filter(group =>
-      group.length > 1 && group.filter(i => hot(p.positions[i])).length <= (needs.get(p.id) ?? 0)).length, 0)
+    const minStock = Math.max(0, sixRequired - cars.length)
+    if (stock.length !== minStock) return false
+    if (assigned + minStock !== grants.length + originals.filter(a => !hot(a.position)).length) return false
+    let upper = 0
+    for (const p of people) {
+      let remaining = needs.get(p.id) ?? 0
+      const costs = claimGroups(p).filter(group => group.length > 1)
+        .map(group => group.filter(i => hot(p.positions[i])).length).sort((a, b) => a - b)
+      for (const cost of costs) {
+        if (cost > remaining) break
+        upper++
+        remaining -= cost
+      }
+    }
     return completeGroups === upper
   }
   let best = rank(plan.cars)

@@ -1,3 +1,4 @@
+import { PRIORITY_POSITION } from './types.ts'
 import { allocateInventorySix, INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import { distribute } from './rounds.ts'
 import { arrangementObjectives } from './objectives.ts'
@@ -55,18 +56,25 @@ function solve(participants: readonly Participant[], settings: ArrangementSettin
         originalByPosition.get(position)!.push(claim)
       }
       const requiredIndices = requiredClaims(participant, indices, demand)
-        .filter((index) => !settings.prioritizeSix || participant.positions[index] !== "6")
+        .filter((index) => !settings.prioritizeSix || participant.positions[index] !== PRIORITY_POSITION)
       required.push(...group.filter((claim) => requiredIndices.includes(claim.index)))
     }
     if (participant.canCarry && originals.length) carriers.set(participant, originals)
   }
 
-  const contributesCold = (p: Participant) => p.positions.some((pos) => demand.temperatures.get(pos) === 'cold')
-  const priority = (p: Participant) => contributesCold(p) ? 2
-    : Number(Boolean(demand.sixMode === 'secondary' && p.positions.includes('6')))
+  // Seed ordering only. Actual contribution is checked again at grant time.
+  const priority = new Map(participants.map(p => {
+    const secondary = (pos: string) => demand.sixMode === 'secondary' && pos === PRIORITY_POSITION
+    const cold = p.positions.filter(pos => !secondary(pos) && demand.temperatures.get(pos) === 'cold').length
+    return [p, { cold, total: cold + p.positions.filter(secondary).length }]
+  }))
   for (const [position, claims] of originalByPosition) {
     if (demand.temperatures.get(position) !== 'hot') continue
-    claims.sort((a, b) => priority(b.participant) - priority(a.participant))
+    claims.sort((a, b) => {
+      const left = priority.get(a.participant)!
+      const right = priority.get(b.participant)!
+      return right.total - left.total || right.cold - left.cold
+    })
   }
   const slotOrder = [...positions].sort((a, b) => demand.counts.get(a)! - demand.counts.get(b)!)
   const maxAssignments = demand.totalClaims + demand.carryCount

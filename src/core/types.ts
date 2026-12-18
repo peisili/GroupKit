@@ -1,5 +1,7 @@
 export const DEFAULT_POSITIONS = ['1', '2', '3', '5', '6', '7', '8'] as const
 
+export const PRIORITY_POSITION = '6'
+
 export type Position = string
 export type Temperature = 'hot' | 'cold' | 'balanced'
 export type PreferenceOrder = 'chain-first' | 'combination-first' | 'fill-first'
@@ -44,7 +46,7 @@ export interface Assignment {
   claimIndex: number | null
 }
 
-export type InventorySix = Assignment & { position: "6"; claimIndex: number }
+export type InventorySix = Assignment & { position: typeof PRIORITY_POSITION; claimIndex: number }
 
 export interface Car {
   assignments: Assignment[]
