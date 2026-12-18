@@ -34,13 +34,15 @@ function paintText(ctx: CanvasRenderingContext2D, node: Text, style: CSSStyleDec
   for (const { segment, index } of segments.segment(node.data)) {
     range.setStart(node, index)
     range.setEnd(node, index + segment.length)
-    const rect = range.getBoundingClientRect()
-    if (first && rect.top >= first.bottom) {
+    // A character at the start of a line can also report a zero-width box at the end of the
+    // previous line (Safari does this), so use its last visible box.
+    const rect = [...range.getClientRects()].filter(({ width }) => width > 0).at(-1)
+    if (!rect) continue
+    if (first && rect.top >= first.bottom - 1) {
       flush()
       first = undefined
       line = ''
     }
-    if (!rect.width) continue
     first ??= rect
     line += segment
   }
@@ -48,7 +50,7 @@ function paintText(ctx: CanvasRenderingContext2D, node: Text, style: CSSStyleDec
 }
 
 export const TWO_COLUMN_MIN_ROWS = 26
-const TWO_COLUMN_WIDTH = 900
+const TWO_COLUMN_WIDTH = 760
 // Stay under iPhone Safari's canvas area limit (about 16.7 million pixels).
 const MAX_CANVAS_PIXELS = 16_000_000
 

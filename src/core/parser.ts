@@ -50,7 +50,7 @@ export function parseChain(text: string, positions: readonly Position[]): ParseR
     const match = trimmed.match(numberedLine)
     if (!match) {
       if (started) issue('unrecognized-line', '请确认这一行是否属于上一位参与者。')
-      else if (!/^#接龙$/u.test(trimmed)) title.push(trimmed)
+      else if (!/^#\s*接[龙龍]$/u.test(trimmed)) title.push(trimmed)
       return
     }
     started = true

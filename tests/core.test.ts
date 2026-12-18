@@ -366,3 +366,11 @@ describe('manual seats', () => {
     expect(codes([{ car: 1, position: '3', name: '  ' }])).toEqual(['invalid-manual-seat'])
   })
 })
+
+describe('chain header', () => {
+  it('drops the #接龙 marker in simplified or traditional characters from the title', () => {
+    for (const marker of ['#接龙', '#接龍', '# 接龍']) {
+      expect(parseChain(marker + '\nmp西装\n1. 示例甲 1', DEFAULT_POSITIONS).title).toBe('mp西装')
+    }
+  })
+})

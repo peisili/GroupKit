@@ -92,15 +92,15 @@ test('long rosters export as a two-column image', async ({ page }) => {
   await page.getByLabel('接龙原文').fill('两列测试\n' + lines.join('\n'))
   await page.getByRole('button', { name: '开始排车' }).click()
   await expect(page.locator('.roster-row')).toHaveCount(30)
+  const singleColumn = (await page.locator('.roster').boundingBox())!.height
   await page.getByRole('button', { name: '导出彩色长图' }).click()
   await expect(page.getByRole('button', { name: '正在导出…' })).toBeDisabled()
   const image = page.getByRole('dialog', { name: '导出图片' }).getByRole('img', { name: '彩色接龙长图' })
   // Rendering a long roster can take several seconds on slow CI runners.
-  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBe(1800)
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBe(1520)
   const size = await image.evaluate((img: HTMLImageElement) => ({ width: img.naturalWidth, height: img.naturalHeight }))
-  // A single column needs at least 30 rows x 44px x 2 = 2640px for the rows alone;
-  // two columns of 15 rows plus the title and legend stay well below that.
-  expect(size.height).toBeLessThan(2640)
+  // Two columns of 15 rows are far shorter than the on-page single column (image is drawn at 2x).
+  expect(size.height / 2).toBeLessThan(singleColumn * 0.75)
   await expect(page.locator('.roster-columns')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '导出彩色长图' })).toBeEnabled()
   await expect(page.locator('.roster-row')).toHaveCount(30)
