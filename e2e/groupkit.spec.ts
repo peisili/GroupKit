@@ -93,6 +93,7 @@ test('long rosters export as a two-column image', async ({ page }) => {
   await page.getByRole('button', { name: '开始排车' }).click()
   await expect(page.locator('.roster-row')).toHaveCount(30)
   await page.getByRole('button', { name: '导出彩色长图' }).click()
+  await expect(page.getByRole('button', { name: '正在导出…' })).toBeDisabled()
   const image = page.getByRole('dialog', { name: '导出图片' }).getByRole('img', { name: '彩色接龙长图' })
   // Rendering a long roster can take several seconds on slow CI runners.
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBe(1800)
@@ -101,6 +102,7 @@ test('long rosters export as a two-column image', async ({ page }) => {
   // two columns of 15 rows plus the title and legend stay well below that.
   expect(size.height).toBeLessThan(2640)
   await expect(page.locator('.roster-columns')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '导出彩色长图' })).toBeEnabled()
   await expect(page.locator('.roster-row')).toHaveCount(30)
 })
 

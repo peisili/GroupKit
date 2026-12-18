@@ -92,7 +92,11 @@ summary { cursor: pointer; font-weight: 650; font-size: .88rem; color: var(--mut
 .claim > span { min-width: 0 }
 .continuous .separated { margin-left: var(--gap) }
 .suffix { font-size: .85em }
-.export { width: 100%; margin-top: 8px; min-height: 48px }
+.export { width: 100%; margin-top: 8px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px }
+.export:disabled[aria-busy=true] { opacity: 1; cursor: progress }
+.spinner { width: 18px; height: 18px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; flex: none }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s } }
 @media (max-width: 480px) {
   .panel.roster { padding-inline: 14px }
   .roster-row { grid-template-columns: 26px minmax(0, 1fr); gap: 10px }

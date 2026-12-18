@@ -261,14 +261,19 @@ const carLines = computed(() => validation.value?.summary.details.map(({ carNumb
   }),
 })) ?? [])
 const exported = ref<{ url: string } | null>(null)
+const exporting = ref(false)
 async function download() {
-  if (!roster.value) return
+  if (!roster.value || exporting.value) return
+  exporting.value = true
   try {
+    // Let the browser paint the spinner before the main thread is busy drawing the image.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
     const blob = await renderRosterImage(roster.value)
     closeExport()
     exported.value = { url: URL.createObjectURL(blob) }
     message.value = ''
   } catch (error) { message.value = (error as Error).message }
+  finally { exporting.value = false }
 }
 function closeExport() {
   if (exported.value) URL.revokeObjectURL(exported.value.url)
@@ -381,7 +386,9 @@ function load(item: Draft) {
             </div>
           </div>
         </section>
-        <button class="primary export" :disabled="!validation.valid" @click="download">导出彩色长图</button>
+        <button class="primary export" :disabled="!validation.valid || exporting" :aria-busy="exporting" @click="download">
+          <span v-if="exporting" class="spinner" aria-hidden="true"></span>{{ exporting ? '正在导出…' : '导出彩色长图' }}
+        </button>
       </div>
       <section class="panel" v-if="validation">
           <div class="heading car-heading"><h2>逐车分配</h2><button :disabled="!undoStack.length" @click="undo">撤销调整</button></div>
