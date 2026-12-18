@@ -63,6 +63,7 @@ const manualSeats = computed(() => draft.value.manualSeats ?? [])
 const validation = computed(() => draft.value.cars && validateArrangement(
   people.value, settings.value, draft.value.cars, undefined, inventory.value, manualSeats.value,
 ))
+const temperatureLabels: Record<Temperature, string> = { hot: '热位🔥', cold: '冷位🧊', balanced: '均衡🟰' }
 const roster = ref<HTMLElement | null>(null)
 const rosterTitle = computed(() => preview.value.parsed?.title || '接龙排车')
 const rows = computed(() => people.value.map((person) => {
@@ -329,8 +330,8 @@ function load(item: Draft) {
               <label v-for="[position, count] in demand.counts" :key="position">
                 <span><b>{{ position }}号</b> {{ count }} 人次</span>
                 <select :aria-label="position + '号冷热位'" :value="draft.temperatures[position] || 'auto'" @change="temperature(position, ($event.target as HTMLSelectElement).value)">
-                  <option value="auto">自动 · {{ { hot: '热位', cold: '冷位', balanced: '均衡' }[demand.temperatures.get(position)!] }}</option>
-                  <option value="hot">热位</option><option value="cold">冷位</option><option value="balanced">均衡</option>
+                  <option value="auto">自动 · {{ temperatureLabels[demand.temperatures.get(position)!] }}</option>
+                  <option value="hot">{{ temperatureLabels.hot }}</option><option value="cold">{{ temperatureLabels.cold }}</option><option value="balanced">{{ temperatureLabels.balanced }}</option>
                 </select>
               </label>
             </div>
@@ -346,7 +347,7 @@ function load(item: Draft) {
         <p class="hint">{{ demand?.activeCount }} / {{ people.length }} 人有认领 · {{ demand?.totalClaims }} 份认领 · 已分配 {{ validation.summary.assignedCount }} 个车内位置</p>
         <div class="demand-line" v-if="demand">
           <span v-for="[position, count] in demand.counts" :key="position" :class="demand.temperatures.get(position)">
-            {{ position }}号 {{ count }}份 · {{ { hot: '热', cold: '冷', balanced: '均衡' }[demand.temperatures.get(position)!] }}
+            {{ position }}号 {{ count }}份 · {{ temperatureLabels[demand.temperatures.get(position)!] }}
           </span>
         </div>
         <p v-if="inventoryNote" class="hint">{{ inventoryNote }} · 独立于车内6号</p>
