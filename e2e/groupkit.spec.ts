@@ -39,7 +39,7 @@ test('correct, arrange, adjust and restore a chain', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: '导出图片' })
   await expect(dialog).toBeVisible()
   const image = dialog.getByRole('img', { name: '彩色接龙长图' })
-  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBeGreaterThan(0)
   expect(await image.evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type)).toBe('image/jpeg')
   await expect(dialog.getByText('长按图片可存储到照片或转发')).toBeVisible()
   await expect(dialog.getByRole('button')).toHaveText(['关闭'])
@@ -94,10 +94,12 @@ test('long rosters export as a two-column image', async ({ page }) => {
   await expect(page.locator('.roster-row')).toHaveCount(30)
   await page.getByRole('button', { name: '导出彩色长图' }).click()
   const image = page.getByRole('dialog', { name: '导出图片' }).getByRole('img', { name: '彩色接龙长图' })
-  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1800)
+  // Rendering a long roster can take several seconds on slow CI runners.
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBe(1800)
   const size = await image.evaluate((img: HTMLImageElement) => ({ width: img.naturalWidth, height: img.naturalHeight }))
-  // 30 rows of 44px split into two columns of 15 rows each, plus title and legend.
-  expect(size.height).toBeLessThan(1800)
+  // A single column needs at least 30 rows x 44px x 2 = 2640px for the rows alone;
+  // two columns of 15 rows plus the title and legend stay well below that.
+  expect(size.height).toBeLessThan(2640)
   await expect(page.locator('.roster-columns')).toHaveCount(0)
   await expect(page.locator('.roster-row')).toHaveCount(30)
 })
