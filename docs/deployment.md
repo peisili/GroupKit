@@ -18,9 +18,9 @@ Use Node.js 24. Playwright serves the production build and tests Chromium deskto
 
 ## Cloudflare Pages
 
-The site is a static build in `dist/` with no server code, secrets or bindings. It is uploaded to the Cloudflare Pages project `groupkit` (production branch `main`) with Wrangler direct upload. Pushing to GitHub runs the checks in GitHub Actions but does not deploy the site.
+The site is a static build in `dist/` with no server code, secrets or bindings. It is uploaded to the Cloudflare Pages project `groupkit` (production branch `main`) with Wrangler direct upload. Production URL: https://groupkit-ep0.pages.dev/ . Pushing to GitHub runs the checks in GitHub Actions but does not deploy the site.
 
-网站是 `dist/` 中的静态构建，没有服务端代码、密钥或绑定。通过 Wrangler 直接上传到 Cloudflare Pages 项目 `groupkit`（正式分支 `main`）。推送到 GitHub 只会运行 GitHub Actions 检查，不会更新网站。
+网站是 `dist/` 中的静态构建，没有服务端代码、密钥或绑定。通过 Wrangler 直接上传到 Cloudflare Pages 项目 `groupkit`（正式分支 `main`），正式地址 https://groupkit-ep0.pages.dev/ 。推送到 GitHub 只会运行 GitHub Actions 检查，不会更新网站。
 
 First deployment only / 仅首次部署：
 

@@ -13,3 +13,6 @@ docs/design/compare/
 # Codex scratch screenshots and capture script
 /.*.png
 /.capture.mjs
+
+# Wrangler local cache
+.wrangler/
