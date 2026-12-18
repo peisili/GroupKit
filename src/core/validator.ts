@@ -31,6 +31,7 @@ export function validateArrangement(
   plannedTotal = settings.carCount ?? cars.length,
   inventorySix: readonly InventorySix[] = [],
   manualSeats: readonly ManualSeat[] = [],
+  checkFairness = true,
 ) {
   const issues: Issue[] = []
   const report = (code: string, message: string) => issues.push({ code, message })
@@ -127,6 +128,76 @@ export function validateArrangement(
       }
       if (!settings.allowOrdinaryAcrossCars && new Set(used.map((index) => claims.get(index))).size > 1) {
         report('split-group', `${p.nickname} 的普通组合跨车分配。`)
+      }
+    }
+  }
+  if (checkFairness && !issues.length) {
+    const hot = (pos: string) => demand.temperatures.get(pos) === 'hot' && !(demand.sixMode === 'secondary' && pos === '6')
+    const stats = participants.map((p, order) => {
+      const indices = new Set([...placed.get(p.id)?.keys() ?? [], ...inventoryClaims.get(p.id) ?? []])
+      const seats = [...indices].map(i => p.positions[i])
+      const stage = seats.some(pos => demand.temperatures.get(pos) === 'cold' && !(pos === '6' && demand.sixMode === 'secondary')) ? 2
+        : demand.sixMode === 'secondary' && seats.includes('6') ? 3 : 4
+      return { p, order, indices, stage, count: seats.filter(hot).length }
+    })
+    const owners = new Map(stats.map(row => [row.p.id, row]))
+    for (const [car, { assignments }] of [...cars, { assignments: inventorySix }].entries()) {
+      for (const seat of assignments) {
+        if (seat.claimIndex === null || !hot(seat.position)) continue
+        const donor = owners.get(seat.participantId)!
+        for (const receiver of stats) {
+          if (receiver === donor) continue
+          const same = receiver.stage === donor.stage
+          if (receiver.stage === 4) {
+            if (!same || receiver.order > donor.order) continue
+          } else if (donor.stage !== 4) {
+            // Within round k, cold precedes secondary. A later round cannot displace either.
+            const gap = receiver.stage < donor.stage || (same && receiver.order < donor.order) ? 1 : 2
+            if (donor.count - receiver.count < gap) continue
+          }
+          const possible = receiver.p.positions.some((pos, i) => {
+            if (pos !== seat.position || receiver.indices.has(i)) return false
+            const replacement = { ...seat, participantId: receiver.p.id, claimIndex: i }
+            if (car === cars.length) {
+              const stock = inventorySix.map(a => a === seat ? { ...a, participantId: receiver.p.id, claimIndex: i } : a)
+              return validateArrangement(participants, settings, cars, plannedTotal, stock, manualSeats, false).valid
+            }
+            const trial = cars.slice()
+            trial[car] = { assignments: assignments.map(a => a === seat ? replacement : a) }
+            if (validateArrangement(participants, settings, trial, plannedTotal, inventorySix, manualSeats, false).valid) return true
+            // Also check moving the receiver's existing bundle to the donor's car.
+            // Exchange only occupied pairs so the full-car count cannot drop.
+            const group = claimGroups(receiver.p).find(indices => indices.includes(i))!
+            const anchor = group.map(k => placed.get(receiver.p.id)?.get(k)).find(j => j !== undefined)
+            if (anchor !== undefined && anchor !== car) {
+              const source = cars[anchor].assignments
+              const bundle = source.filter(a => a.participantId === receiver.p.id &&
+                a.claimIndex !== null && group.includes(a.claimIndex))
+              const other = trial[car].assignments
+              if (bundle.every(a => other.some(b => a.position === b.position))) {
+                trial[car] = { assignments: other.map(a => bundle.find(b => b.position === a.position) ?? a) }
+                trial[anchor] = { assignments: source.map(a => bundle.includes(a)
+                  ? other.find(b => b.position === a.position)! : a) }
+                if (validateArrangement(participants, settings, trial, plannedTotal, inventorySix, manualSeats, false).valid) return true
+              }
+            }
+            // A receiver may be anchored in another car. Swap the displaced
+            // claim back into the donor's slot, retaining both occupancies.
+            return cars.some((other, j) => {
+              if (j === car) return false
+              const displaced = other.assignments.find(a => a.position === pos)
+              if (!displaced) return false
+              const swapped = cars.slice()
+              swapped[car] = { assignments: assignments.map(a => a === seat ? displaced : a) }
+              swapped[j] = { assignments: other.assignments.map(a => a === displaced ? replacement : a) }
+              return validateArrangement(participants, settings, swapped, plannedTotal, inventorySix, manualSeats, false).valid
+            })
+          })
+          if (!possible) continue
+          report(same && donor.stage < 4 ? 'round-fairness' : 'priority-skip',
+            `${donor.p.nickname} 的 ${seat.position} 号可让给 ${receiver.p.nickname}，不影响满车数。`)
+          break
+        }
       }
     }
   }

@@ -6,6 +6,7 @@ export const INVENTORY_SIX_CAPACITY = 3
 
 export function allocateInventorySix(
   participants: readonly Participant[], settings: ArrangementSettings, demand: Demand, cars: readonly Car[],
+  needs: ReadonlyMap<string, number> = new Map(),
 ): InventorySix[] {
   if (!settings.prioritizeSix || !settings.positions.includes('6')) return []
   const placed = new Map<string, Set<number>>()
@@ -25,14 +26,17 @@ export function allocateInventorySix(
     if (!p.positions.includes('6')) continue
     const assigned = placed.get(p.id)
     const positions = [...assigned ?? []].map((index) => p.positions[index])
+    // Independent hot sixes can realize any outstanding grant without moving a car seat.
+    let deficit = (needs.get(p.id) ?? 0) - positions.filter(pos => demand.temperatures.get(pos) === 'hot').length
     let qualifies = !positions.includes('6')
-      && positions.some((position) => demand.temperatures.get(position) === 'hot')
-      && positions.every((position) => demand.temperatures.get(position) !== 'cold')
     for (const group of claimGroups(p)) {
       const claimIndex = group.find((index) => p.positions[index] === '6')
       if (claimIndex === undefined || assigned?.has(claimIndex)) continue
       const claim = { participantId: p.id, position: '6' as const, claimIndex }
-      if (!p.splittable && group.some((index) => assigned?.has(index))
+      if (demand.sixMode === 'hot') {
+        if (deficit-- > 0) priority.push(claim)
+        else remaining.push(claim)
+      } else if (!p.splittable && group.some((index) => assigned?.has(index))
         && requiredClaims(p, group, demand).includes(claimIndex)) {
         required.push(claim)
         qualifies = false

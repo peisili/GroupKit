@@ -5,12 +5,13 @@ import { arrange } from '../core/optimizer'
 import { parseChain } from '../core/parser'
 import { analyzeDemand } from '../core/statistics'
 import { DEFAULT_POSITIONS } from '../core/types'
-import type { Car, InventorySix, ManualSeat, Temperature } from '../core/types'
+import type { AllocationExplanation, Car, InventorySix, ManualSeat, Temperature } from '../core/types'
 import { validateArrangement } from '../core/validator'
 import { renderRosterImage, carColor, inventoryColor, carLabel } from './image'
 import sample from '../../examples/sample.txt?raw'
 
 interface Draft {
+  explanation?: AllocationExplanation
   prioritizeSix?: boolean
   inventorySix?: InventorySix[]
   manualSeats?: ManualSeat[]
@@ -118,6 +119,7 @@ watch([draft, history], () => {
 }, { deep: true })
 
 function invalidate() {
+  draft.value.explanation = undefined
   draft.value.cars = null
   draft.value.inventorySix = []
   draft.value.manualSeats = []
@@ -156,6 +158,7 @@ async function run() {
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
   try {
     const result = arrange(people.value, settings.value)
+    draft.value.explanation = result.explanation
     draft.value.cars = result.cars
     draft.value.inventorySix = result.inventorySix
     draft.value.manualSeats = []
@@ -340,7 +343,7 @@ function load(item: Draft) {
               <label v-for="[position, count] in demand.counts" :key="position">
                 <span><b>{{ position }}号</b> {{ count }} 人次</span>
                 <select :aria-label="position + '号冷热位'" :value="draft.temperatures[position] || 'auto'" @change="temperature(position, ($event.target as HTMLSelectElement).value)">
-                  <option value="auto">自动 · {{ temperatureLabels[demand.temperatures.get(position)!] }}</option>
+                  <option value="auto">自动 · {{ position === '6' && demand.sixMode === 'secondary' ? '次一级冷位' : temperatureLabels[demand.temperatures.get(position)!] }}</option>
                   <option value="hot">{{ temperatureLabels.hot }}</option><option value="cold">{{ temperatureLabels.cold }}</option><option value="balanced">{{ temperatureLabels.balanced }}</option>
                 </select>
               </label>
@@ -357,7 +360,7 @@ function load(item: Draft) {
         <p class="hint">{{ demand?.activeCount }} / {{ people.length }} 人有认领 · {{ demand?.totalClaims }} 份认领 · 已分配 {{ validation.summary.assignedCount }} 个车内位置</p>
         <div class="demand-line" v-if="demand">
           <span v-for="[position, count] in demand.counts" :key="position" :class="demand.temperatures.get(position)">
-            {{ position }}号 {{ count }}份 · {{ temperatureLabels[demand.temperatures.get(position)!] }}
+            {{ position }}号 {{ count }}份 · {{ position === '6' && demand.sixMode === 'secondary' ? '次一级冷位' : temperatureLabels[demand.temperatures.get(position)!] }}
           </span>
         </div>
         <p v-if="inventoryNote" class="hint">{{ inventoryNote }} · 独立于车内6号</p>
@@ -365,7 +368,19 @@ function load(item: Draft) {
           <strong>分配存在冲突</strong>
           <ul><li v-for="(issue, index) in validation.issues" :key="index">{{ issue.message }}</li></ul>
         </div>
-        <details class="diagnostics" v-else><summary>排车诊断</summary><p class="hint">独立校验通过</p></details>
+        <details class="diagnostics" v-else><summary>排车诊断</summary>
+          <p class="hint">独立校验通过</p>
+          <template v-if="draft.explanation">
+            <h3>自动排车时的分配记录</h3>
+            <ul><li v-for="(a, i) in draft.explanation.awards" :key="i">
+              阶段 {{ a.stage }} · 第 {{ a.round }} 轮 · {{ a.nickname }} 获得 {{ a.position }} 号（{{ a.reason }}）
+            </li></ul>
+            <h3 v-if="draft.explanation.rejected.length">未分配认领</h3>
+            <ul><li v-for="(a, i) in draft.explanation.rejected" :key="i">
+              {{ a.nickname }} · {{ a.position }} 号（{{ a.reason }}）
+            </li></ul>
+          </template>
+        </details>
       </section>
       <div v-if="validation" class="roster-block">
         <section ref="roster" class="panel roster">

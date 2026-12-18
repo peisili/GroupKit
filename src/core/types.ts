@@ -56,3 +56,8 @@ export interface ManualSeat {
   position: Position
   name: string
 }
+
+export interface AllocationExplanation {
+  awards: (Assignment & { stage: number; round: number; reason: string; nickname: string })[]
+  rejected: (Assignment & { reason: string; nickname: string })[]
+}

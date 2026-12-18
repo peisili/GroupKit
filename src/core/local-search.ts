@@ -1,7 +1,7 @@
 import { compareScores } from './objectives.ts'
 import type { Assignment, Car, Position } from './types.ts'
 
-const MAX_CANDIDATES = 2_000
+export const MAX_CANDIDATES = 2_000
 const MAX_PASSES = 8
 
 export function improveArrangement(
@@ -10,6 +10,7 @@ export function improveArrangement(
   originals: readonly Assignment[],
   score: (cars: Car[]) => readonly number[],
   isValid: (cars: Car[]) => boolean,
+  budget = MAX_CANDIDATES,
 ) {
   let cars = initial
   let scoreToBeat = score(cars)
@@ -44,9 +45,9 @@ export function improveArrangement(
         assignments.sort((a, b) => order.get(a.position)! - order.get(b.position)!)
         return { assignments }
       }
-      for (let i = 0; i < cars.length && checked < MAX_CANDIDATES; i++) {
+      for (let i = 0; i < cars.length && checked < budget; i++) {
         if (slots[i]?.claimIndex === null) continue
-        for (let j = i + 1; j < cars.length && checked < MAX_CANDIDATES; j++) {
+        for (let j = i + 1; j < cars.length && checked < budget; j++) {
           if (slots[j]?.claimIndex === null || slots[i] === slots[j]) continue
           // With one vacant slot, another car must be able to become full in exchange.
           if (!slots[i] && cars[j].assignments.length === positions.length
@@ -59,17 +60,17 @@ export function improveArrangement(
           consider(candidate)
         }
         for (const item of unused.get(position) ?? []) {
-          if (checked >= MAX_CANDIDATES) break
+          if (checked >= budget) break
           const candidate = cars.slice()
           candidate[i] = withSlot(i, item)
           consider(candidate)
         }
       }
     }
-    if (best === cars) return { cars, checked, accepted, limited: checked >= MAX_CANDIDATES }
+    if (best === cars) return { cars, checked, accepted, limited: checked >= budget }
     cars = best
     accepted++
-    if (checked >= MAX_CANDIDATES) break
+    if (checked >= budget) break
   }
   return { cars, checked, accepted, limited: true }
 }

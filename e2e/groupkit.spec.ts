@@ -154,3 +154,23 @@ test('clear empties the chain and its result but keeps settings', async ({ page 
   await expect(page.getByRole('switch', { name: /带6优先/ })).toBeChecked()
   await expect(clear).toBeDisabled()
 })
+
+test('shows the second round for A in diagnostics', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('接龙原文').fill(`#接龙
+分轮测试
+1. S 1
+2. A 5123
+3. B 5123
+4. C 6123
+5. D 6123
+6. E 7123
+7. F 7
+8. G 8
+9. H 8`)
+  await page.getByLabel('排车方式').selectOption({ label: '指定车数' })
+  await page.getByRole('spinbutton', { name: '指定车数' }).fill('2')
+  await page.getByRole('button', { name: '开始排车' }).click()
+  await page.getByText('排车诊断', { exact: true }).click()
+  await expect(page.locator('.diagnostics li').filter({ hasText: /阶段 2 · 第 2 轮 · A 获得 [123] 号/ })).toBeVisible()
+})

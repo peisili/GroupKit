@@ -1,6 +1,6 @@
-import { allocateInventorySix } from './inventory.ts'
-import { improveArrangement } from './local-search.ts'
-import { arrangementObjectives, compareScores } from './objectives.ts'
+import { allocateInventorySix, INVENTORY_SIX_CAPACITY } from './inventory.ts'
+import { distribute } from './rounds.ts'
+import { arrangementObjectives } from './objectives.ts'
 import { claimGroups, requiredClaims } from './rules.ts'
 import { analyzeDemand } from './statistics.ts'
 import type { Demand } from './statistics.ts'
@@ -63,7 +63,7 @@ function solve(participants: readonly Participant[], settings: ArrangementSettin
 
   const contributesCold = (p: Participant) => p.positions.some((pos) => demand.temperatures.get(pos) === 'cold')
   const priority = (p: Participant) => contributesCold(p) ? 2
-    : Number(Boolean(settings.prioritizeSix && p.positions.includes('6')))
+    : Number(Boolean(demand.sixMode === 'secondary' && p.positions.includes('6')))
   for (const [position, claims] of originalByPosition) {
     if (demand.temperatures.get(position) !== 'hot') continue
     claims.sort((a, b) => priority(b.participant) - priority(a.participant))
@@ -74,33 +74,16 @@ function solve(participants: readonly Participant[], settings: ArrangementSettin
   const grids = Array.from({ length: plannedCars }, () => new Map<Position, Assignment | null>())
   const placed = new Map<Claim, number>()
   const usedCarries = new Set<Participant>()
+  const fullCount = (cars: Car[]) => cars.filter(c => c.assignments.length === positions.length).length
   let bestCars = seed
-  let bestScore = objectives(seed).scores
-  const isValid = (cars: Car[]) => validateArrangement(participants, settings, cars, demand.target,
-    allocateInventorySix(participants, settings, demand, cars)).valid
+  let full = fullCount(seed)
+  const valid = (cars: Car[]) => validateArrangement(participants, settings, cars, demand.target,
+    allocateInventorySix(participants, settings, demand, cars), [], false).valid
 
-  function consider() {
-    const cars = grids.map((grid) => ({
-      assignments: positions.flatMap((position) => {
-        const assignment = grid.get(position)
-        return assignment ? [assignment] : []
-      }),
+  function snapshot() {
+    return grids.map(grid => ({
+      assignments: positions.flatMap(position => grid.get(position) ?? []),
     }))
-    function evaluate(candidate: Car[]) {
-      const candidateScore = objectives(candidate).scores
-      if (compareScores(candidateScore, bestScore) <= 0 || !isValid(candidate)) return
-      bestCars = candidate
-      bestScore = candidateScore
-    }
-    if (settings.carCount !== undefined) {
-      evaluate(cars)
-      return
-    }
-    const full = cars.filter((car) => car.assignments.length === positions.length)
-    for (const tail of cars) {
-      if (tail.assignments.length > 0 && tail.assignments.length < positions.length) evaluate([...full, tail])
-    }
-    evaluate(full)
   }
 
   function originalPlacement(claim: Claim, car: number, keepTogether: boolean): Claim[] | undefined {
@@ -166,68 +149,104 @@ function solve(participants: readonly Participant[], settings: ArrangementSettin
       else grid.set(position, null)
     }
   })
-  consider()
+  const initial = snapshot()
+  const greedy = settings.carCount !== undefined ? initial : [
+    ...initial.filter(c => c.assignments.length === positions.length),
+    ...initial.filter(c => c.assignments.length && c.assignments.length < positions.length).slice(0, 1),
+  ]
+  if (fullCount(greedy) >= full && valid(greedy)) {
+    bestCars = greedy
+    full = fullCount(greedy)
+  }
   placed.clear()
   usedCarries.clear()
-  grids.forEach((grid) => grid.clear())
+  grids.forEach(grid => grid.clear())
 
   const slots = plannedCars * positions.length
   let nodes = 0
   let searchLimited = slots > MAX_SEARCH_DEPTH
-  function search(cursor: number, canStillFill: number) {
+  const searchStats = { nodes: [0, 0, 0, 0, 0, 0], exhaustedAt: searchLimited ? '阶段 1 车位深度' : '' }
+  let stage = 1
+  let request = '阶段 1 满车'
+  function enter(next: number, label: string) {
+    stage = next
+    request = label
+  }
+  function spend() {
     if (nodes >= SEARCH_BUDGET) {
       searchLimited = true
-      return
+      searchStats.exhaustedAt ||= request
     }
-    nodes++
-    if (Math.min(demand.fullCarUpperBound, canStillFill) < bestScore[0]) return
-    if (cursor === slots) {
-      consider()
-      return
+    if (!searchLimited) {
+      nodes++
+      searchStats.nodes[stage]++
     }
-    const car = Math.floor(cursor / positions.length)
-    const position = slotOrder[cursor % positions.length]
-    const grid = grids[car]
-    if (grid.has(position)) {
-      search(cursor + 1, canStillFill)
-      return
-    }
-    for (const option of options(car, position, !settings.allowOrdinaryAcrossCars)) {
-      apply(car, option)
-      search(cursor + 1, canStillFill)
-      undo(car, option)
-      if (searchLimited) return
-    }
-    const missingAlready = [...grid.values()].includes(null)
-    grid.set(position, null)
-    search(cursor + 1, canStillFill - Number(!missingAlready))
-    grid.delete(position)
+    return !searchLimited
   }
-  if (!searchLimited) search(0, plannedCars)
 
-  const originals = [...originalByPosition.values()].flatMap((claims) => claims.map((claim) => ({
-    participantId: claim.participant.id, position: claim.position, claimIndex: claim.index,
-  })))
-  let localSearch = { checked: 0, accepted: 0, limited: false }
-  if (settings.localSearch !== false && slots <= MAX_SEARCH_DEPTH) {
-    const { cars, ...metrics } = improveArrangement(
-      bestCars, positions, originals, (candidate) => objectives(candidate).scores, isValid,
-    )
-    bestCars = cars
-    localSearch = metrics
+  // Cars are interchangeable. Require the first n cars to be full.
+  function explore(n: number, visit: (cars: Car[]) => boolean, needs = new Map<string, number>(),
+    isHot = (_position: string) => false) {
+    const size = settings.carCount === undefined ? Math.min(plannedCars, n + 1) : plannedCars
+    const counts = new Map<string, number>()
+    const possibleStock = demand.sixMode === 'hot' ? INVENTORY_SIX_CAPACITY : 0
+    const remaining = Array<number>(size * positions.length + 1).fill(0)
+    for (let i = remaining.length - 2; i >= 0; i--) {
+      remaining[i] = remaining[i + 1] + Number(isHot(slotOrder[i % positions.length]))
+    }
+    let outstanding = [...needs.values()].reduce((sum, count) => sum + count, 0)
+    function search(cursor: number): boolean {
+      if (!spend()) return false
+      if (outstanding > remaining[cursor] + possibleStock) return false
+      if (cursor === size * positions.length) {
+        const cars = snapshot().slice(0, size)
+        return valid(cars) && visit(cars)
+      }
+      const car = Math.floor(cursor / positions.length)
+      const position = slotOrder[cursor % positions.length]
+      const grid = grids[car]
+      if (grid.has(position)) return search(cursor + 1)
+      const choices = options(car, position, !settings.allowOrdinaryAcrossCars)
+      const deficit = (p: Participant) => (needs.get(p.id) ?? 0) - (counts.get(p.id) ?? 0)
+      const rank = (o: Placement) => o.extra ? -1 : Math.max(0, deficit(o.claims[0].participant))
+      const ordered = needs.size ? [...choices].sort((a, b) => rank(b) - rank(a)) : choices
+      for (const option of ordered) {
+        apply(car, option)
+        const ids = option.claims.filter(c => isHot(c.position)).map(c => c.participant.id)
+        for (const id of ids) {
+          const count = counts.get(id) ?? 0
+          if (count < (needs.get(id) ?? 0)) outstanding--
+          counts.set(id, count + 1)
+        }
+        const done = search(cursor + 1)
+        for (const id of ids) {
+          const count = counts.get(id)! - 1
+          if (count < (needs.get(id) ?? 0)) outstanding++
+          counts.set(id, count)
+        }
+        undo(car, option)
+        if (done || searchLimited) return done
+      }
+      if (car < n) return false
+      grid.set(position, null)
+      const done = search(cursor + 1)
+      grid.delete(position)
+      return done
+    }
+    search(0)
   }
-  if (settings.carCount === undefined) {
-    bestCars = bestCars.filter((car) => car.assignments.length > 0)
-      .sort((a, b) => Number(b.assignments.length === positions.length) - Number(a.assignments.length === positions.length))
+
+  for (let n = Math.min(plannedCars, demand.fullCarUpperBound); n > full && !searchLimited; n--) {
+    explore(n, cars => {
+      bestCars = cars
+      full = fullCount(cars)
+      return true
+    })
   }
-  if (settings.carCount !== undefined) {
-    while (bestCars.length < settings.carCount) bestCars.push({ assignments: [] })
-  }
-  return {
-    cars: bestCars,
-    inventorySix: allocateInventorySix(participants, settings, demand, bestCars),
-    objectives: objectives(bestCars),
-    localSearch,
-    searchLimited,
-  }
+  while (bestCars.length < (settings.carCount ?? 0)) bestCars.push({ assignments: [] })
+  const allocation = distribute(participants, settings, demand, bestCars, spend,
+    (visit, needs, hot) => explore(full, visit, needs, hot), () => searchLimited, valid, enter)
+  if (allocation.localSearch.limited) searchStats.exhaustedAt ||= '阶段 5 局部搜索'
+  const cars = allocation.cars.filter(c => settings.carCount !== undefined || c.assignments.length)
+  return { ...allocation, searchStats, cars, objectives: objectives(cars, allocation.inventorySix), searchLimited: searchLimited || allocation.localSearch.limited }
 }

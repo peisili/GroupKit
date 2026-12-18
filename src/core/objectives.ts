@@ -1,7 +1,7 @@
 import { allocateInventorySix } from './inventory.ts'
 import { claimGroups } from './rules.ts'
 import type { Demand } from './statistics.ts'
-import type { ArrangementSettings, Car, Participant } from './types.ts'
+import type { ArrangementSettings, Car, InventorySix, Participant } from './types.ts'
 
 export function compareScores(a: readonly number[], b: readonly number[]) {
   for (let i = 0; i < a.length; i++) {
@@ -17,14 +17,10 @@ export function arrangementObjectives(
   const bundles = participants.flatMap((p, person) => claimGroups(p)
     .filter((group) => group.length > 1)
     .map((group) => ({ person, group })))
-  const preference = settings.preferenceOrder ?? 'chain-first'
-  return (cars: readonly Car[]) => {
-    const originalCounts = new Array<number>(participants.length).fill(0)
+  return (cars: readonly Car[], inventory: readonly InventorySix[] = allocateInventorySix(participants, settings, demand, cars)) => {
     const hotCounts = new Array<number>(participants.length).fill(0)
-    const hotSixCounts = new Array<number>(participants.length).fill(0)
     const coldAllocated = new Set<number>()
     const carByClaim = new Array<number[] | undefined>(participants.length)
-    const sixAllocated = new Set<number>()
     let full = 0
     let assigned = 0
     let extras = 0
@@ -37,28 +33,24 @@ export function arrangementObjectives(
           continue
         }
         const person = people.get(participantId)!
-        originalCounts[person]++
         const temperature = demand.temperatures.get(position)
-        if (position === '6') sixAllocated.add(person)
-        if (temperature === 'hot') {
+        if (temperature === 'hot' && !(position === '6' && demand.sixMode === 'secondary')) {
           hotCounts[person]++
-          if (position === '6') hotSixCounts[person]++
         }
         if (temperature === 'cold') coldAllocated.add(person)
         const assignedCars = carByClaim[person] ??= []
         assignedCars[claimIndex] = car
       }
     })
-    const inventory = allocateInventorySix(participants, settings, demand, cars)
     const stockByPerson = new Map<number, Set<number>>()
     for (const { participantId, claimIndex } of inventory) {
       const person = people.get(participantId)!
-      sixAllocated.add(person)
+      if (demand.sixMode === 'hot') hotCounts[person]++
+      if (demand.sixMode === 'cold') coldAllocated.add(person)
       const claims = stockByPerson.get(person) ?? new Set<number>()
       claims.add(claimIndex)
       stockByPerson.set(person, claims)
     }
-    const sixContributors = new Set([...sixAllocated].filter((person) => !coldAllocated.has(person)))
     const coldBenefits = hotCounts.map((count, person) => coldAllocated.has(person) ? count : 0)
     const coldCoverage = coldBenefits.filter(Boolean).length
     const coldPriority = coldBenefits.reduce((sum, count) => sum + count, 0)
@@ -81,16 +73,8 @@ export function arrangementObjectives(
       if (used === bundle.group.length && byCar.size === 1) completeGroups++
       splits += Math.max(0, byCar.size - 1)
     }
-    const scores = [full, coldCoverage, ...coldBenefits]
-    if (settings.prioritizeSix) {
-      const sixBenefits = hotCounts.map((count, person) =>
-        sixContributors.has(person) ? count - hotSixCounts[person] : 0)
-      scores.push(sixBenefits.filter(Boolean).length, ...sixBenefits)
-    }
-    if (preference === 'combination-first') scores.push(completeGroups, -splits)
-    if (preference === 'fill-first') scores.push(assigned)
-    scores.push(...originalCounts, extras, completeGroups, -splits, assigned)
-
+    // Summary metrics only. The round allocator owns individual entitlements.
+    const scores = [full, coldCoverage, coldPriority, completeGroups, -splits, assigned - extras, assigned]
     return { scores, full, coldPriority, completeGroups, splits, assigned, extras }
   }
 }
