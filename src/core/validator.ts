@@ -120,15 +120,11 @@ export function validateArrangement(
 
   for (const [id, claims] of placed) {
     const p = people.get(id)!
-    if (p.splittable) continue
     for (const group of claimGroups(p)) {
       const used = group.filter((index) => claims.has(index))
       if (!used.length) continue
       if (requiredClaims(p, group, demand).some((index) => !claims.has(index) && !inventoryClaims.get(id)?.has(index))) {
         report('incomplete-group', `${p.nickname} 的组合缺少不得舍弃的位置。`)
-      }
-      if (!settings.allowOrdinaryAcrossCars && new Set(used.map((index) => claims.get(index))).size > 1) {
-        report('split-group', `${p.nickname} 的普通组合跨车分配。`)
       }
     }
   }
@@ -138,11 +134,38 @@ export function validateArrangement(
       const indices = new Set([...placed.get(p.id)?.keys() ?? [], ...inventoryClaims.get(p.id) ?? []])
       const seats = [...indices].map(i => p.positions[i])
       const secondary = (pos: string) => demand.sixMode === 'secondary' && pos === PRIORITY_POSITION
-      const cold = seats.filter(pos => !secondary(pos) && demand.temperatures.get(pos) === 'cold').length
+      const fullSeats = [...placed.get(p.id) ?? []].filter(([, j]) => cars[j].assignments.length === settings.positions.length)
+        .map(([i]) => p.positions[i])
+      const fullCount = fullSeats.filter(hot).length + (hot('6') ? inventoryClaims.get(p.id)?.size ?? 0 : 0)
+      const cold = fullSeats.filter(pos => !secondary(pos) && demand.temperatures.get(pos) === 'cold').length
       const total = cold + p.positions.filter(secondary).length
-      return { p, order, indices, cold, total, stage: total ? 2 : 4, count: seats.filter(hot).length }
+      return { p, order, fullCount, indices, cold, total, stage: total ? 2 : 4, count: seats.filter(hot).length }
     })
     const owners = new Map(stats.map(row => [row.p.id, row]))
+    const fullCars = cars.filter(c => c.assignments.length === settings.positions.length)
+    for (const tail of cars) {
+      if (fullCars.includes(tail)) continue
+      for (const a of tail.assignments) {
+        if (a.claimIndex === null) continue
+        const x = owners.get(a.participantId)!
+        for (const full of fullCars) {
+          const b = full.assignments.find(item => item.position === a.position)!
+          const y = owners.get(b.participantId)!
+          if (x === y) continue
+          const priority = hot(a.position)
+            ? y.stage - x.stage || (x.total && (y.fullCount - x.fullCount - 1 || x.total - y.total || x.cold - y.cold)) || y.order - x.order
+            : y.order - x.order
+          if (priority <= 0 && b.claimIndex !== null) continue
+          const trial = cars.map(c => c !== full && c !== tail ? c : {
+            assignments: c.assignments.map(item => item === a ? b : item === b ? a : item),
+          })
+          if (validateArrangement(participants, settings, trial, plannedTotal, inventorySix, manualSeats, false).valid) {
+            report('full-priority', `${x.p.nickname} 的 ${a.position} 号应优先于 ${y.p.nickname} 进入满车。`)
+            break
+          }
+        }
+      }
+    }
     for (const [car, { assignments }] of [...cars, { assignments: inventorySix }].entries()) {
       for (const seat of assignments) {
         if (seat.claimIndex === null || !hot(seat.position)) continue
@@ -156,7 +179,10 @@ export function validateArrangement(
             // Compare the recipient's next turn with the donor's last turn.
             const priority = receiver.total - donor.total || receiver.cold - donor.cold ||
               donor.order - receiver.order
-            if (receiver.count + 1 > donor.count || (receiver.count + 1 === donor.count && priority < 0)) continue
+            const first = car === cars.length || fullCars.includes(cars[car])
+            const next = (first ? receiver.fullCount : receiver.count - receiver.fullCount) + 1
+            const last = first ? donor.fullCount : donor.count - donor.fullCount
+            if (next > last || (next === last && priority < 0)) continue
           }
           const possible = receiver.p.positions.some((pos, i) => {
             if (pos !== seat.position || receiver.indices.has(i)) return false

@@ -6,7 +6,7 @@ const claimPattern = '(?:[0-9０-９]+|\\[[0-9０-９]+(?:\\s*[,，、]\\s*[0-9�
 const suffix = '(?:\\s*可[拆带])*'
 const explicitClaim = new RegExp(`^(.*?)(?:\\s*[:：]\\s*|\\s+)(${claimPattern}${suffix})$`, 'u')
 const adjacentBracket = new RegExp(`^(.*?)(\\[[^\\]]+\\]${suffix})$`, 'u')
-const adjacentFlaggedSingle = /^(.*[^0-9０-９])([0-9０-９](?:\s*可[拆带])+)$/u
+const adjacentDigits = new RegExp(`^(.*[^0-9０-９])([0-9０-９]+${suffix})$`, 'u')
 const claimValue = new RegExp(`^(${claimPattern})(${suffix})$`, 'u')
 
 function digits(value: string): string {
@@ -19,7 +19,7 @@ export function parseClaim(value: string, positions: readonly Position[]) {
   const main = noteMatch ? trimmed.slice(0, noteMatch.index).trim() : trimmed
   const note = noteMatch?.[1] ?? noteMatch?.[2] ?? ''
   if (!main) {
-    return noteMatch ? undefined : { positions: [], note, splittable: false, canCarry: false }
+    return noteMatch ? undefined : { positions: [], note, canCarry: false }
   }
   const match = main.match(claimValue)
   if (!match) return undefined
@@ -31,7 +31,6 @@ export function parseClaim(value: string, positions: readonly Position[]) {
   return {
     positions: requested,
     note,
-    splittable: match[2].includes('可拆'),
     canCarry: match[2].includes('可带'),
   }
 }
@@ -57,7 +56,7 @@ export function parseChain(text: string, positions: readonly Position[]): ParseR
     const [, sequence, body] = match
     const participant: Participant = {
       id: `line-${line}`, sequence, nickname: body, originalClaim: '',
-      positions: [], note: '', splittable: false, canCarry: false,
+      positions: [], note: '', canCarry: false,
     }
     result.participants.push(participant)
     if (!body) {
@@ -67,8 +66,10 @@ export function parseChain(text: string, positions: readonly Position[]): ParseR
 
     const note = body.match(/\s*(?:（[^（）]*）|\([^()]*\))$/u)
     const main = note ? body.slice(0, note.index).trimEnd() : body
-    const parts = main.match(explicitClaim) ?? main.match(adjacentBracket)
-      ?? main.match(adjacentFlaggedSingle)
+    const explicit = main.match(explicitClaim) ?? main.match(adjacentBracket)
+    // Match the entire trailing run before checking position validity. Never
+    // salvage only the valid tail of a nickname such as 小林2026.
+    const parts = explicit ?? (/\[[^\]]*$/u.test(main) ? null : main.match(adjacentDigits))
     if (!parts) {
       if (/[0-9０-９]$|\s+[0-9０-９]|可[拆带]|[:：]\s*\S+$|\[/u.test(main)) {
         issue('ambiguous-claim', '请确认昵称和认领的边界，并用空格或冒号分隔。')
@@ -76,9 +77,14 @@ export function parseChain(text: string, positions: readonly Position[]): ParseR
       return
     }
 
-    participant.nickname = parts[1].trim()
-    participant.originalClaim = parts[2] + (note?.[0] ?? '')
-    const claim = parseClaim(participant.originalClaim, positions)
+    const originalClaim = parts[2] + (note?.[0] ?? '')
+    const claim = parseClaim(originalClaim, positions)
+    if (!explicit && !claim) {
+      issue('ambiguous-claim', '末尾数字包含无效位置，请确认昵称和认领的边界。')
+      return
+    }
+    participant.nickname = explicit ? parts[1].trim() : parts[1].replace(/[、，,.．。：:\s]+$/u, '')
+    participant.originalClaim = originalClaim
     if (!participant.nickname) issue('missing-nickname', '请补充昵称。')
     else if (!claim) issue('invalid-claim', '认领包含不在位置集合中的编号或格式无法识别。')
     else Object.assign(participant, claim)

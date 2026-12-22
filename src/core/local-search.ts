@@ -1,8 +1,8 @@
 import { compareScores } from './objectives.ts'
 import type { Assignment, Car, Position } from './types.ts'
 
-export const MAX_CANDIDATES = 2_000
-const MAX_PASSES = 8
+export const MAX_CANDIDATES = 20_000
+const MAX_PASSES = 60
 
 export function improveArrangement(
   initial: Car[],
@@ -35,6 +35,29 @@ export function improveArrangement(
       if (compareScores(rank, scoreToBeat) <= 0 || !isValid(candidate)) return
       scoreToBeat = rank
       best = candidate
+    }
+
+    // A single swap can leave two bundles split even when moving several
+    // occupied positions together would reunite both. Try these as one move.
+    for (let i = 0; i < cars.length && checked < budget; i++) {
+      const source = cars[i].assignments
+      for (let j = 0; j < cars.length && checked < budget; j++) {
+        if (i === j) continue
+        const target = cars[j].assignments
+        const ids = new Set(target.filter(a => a.claimIndex !== null).map(a => a.participantId))
+        for (const id of ids) {
+          if (checked >= budget) break
+          const moving = source.filter(a => a.participantId === id && a.claimIndex !== null)
+          if (moving.length < 2) continue
+          const displaced = target.filter(a => a.claimIndex !== null && a.participantId !== id &&
+            moving.some(b => b.position === a.position))
+          if (displaced.length !== moving.length) continue
+          const candidate = cars.slice()
+          candidate[i] = { assignments: source.map(a => displaced.find(b => b.position === a.position) ?? a) }
+          candidate[j] = { assignments: target.map(a => moving.find(b => b.position === a.position) ?? a) }
+          consider(candidate)
+        }
+      }
     }
 
     for (const position of positions) {

@@ -26,7 +26,7 @@ describe('parser', () => {
     expect(parsed.issues).toEqual([])
     expect(parsed.participants[0]).toMatchObject({
       sequence: '０７', nickname: '用户 2048 🎐', originalClaim: '２５５可拆可带 （确认）',
-      positions: ['2', '5', '5'], splittable: true, canCarry: true, note: '确认',
+      positions: ['2', '5', '5'], canCarry: true, note: '确认',
     })
     expect(parsed.participants[1].positions).toEqual([])
   })
@@ -39,12 +39,44 @@ describe('parser', () => {
     ])
   })
 
-  it('reports ambiguous boundaries, disallowed numbers and unsupported syntax', () => {
+  it.each([
+    ['j.lemon2357', 'j.lemon', '2357', false, ''],
+    ['不吃香菜、127', '不吃香菜', '127', false, ''],
+    ['Nana🍓✨33', 'Nana🍓✨', '33', false, ''],
+    ['奶茶去冰고양이7', '奶茶去冰고양이', '7', false, ''],
+    ['示例A12可带', '示例A', '12', true, ''],
+    ['示例B 25', '示例B', '25', false, ''],
+    ['ps', 'ps', '', false, ''],
+    ['P1', 'P', '1', false, ''],
+    ['小夏，。．,１２3可拆可带（备注）', '小夏', '123', true, '备注'],
+    ['账号2026：２５', '账号2026', '25', false, ''],
+    ['小林25', '小林', '25', false, ''],
+  ] as const)('parses %s with the default positions', (body, nickname, digits, canCarry, note) => {
+    const result = parseChain('1. ' + body, DEFAULT_POSITIONS)
+    expect(result.issues).toEqual([])
+    expect(result.participants[0]).toMatchObject({ nickname, positions: [...digits], canCarry, note })
+  })
+
+  it('does not infer an exception from other numbered nicknames', () => {
+    const result = parseChain('1. P1\n2. P2 12567\n3. P3 8', DEFAULT_POSITIONS)
+    expect(result.issues).toEqual([])
+    expect(result.participants.map(p => [p.nickname, p.positions.join('')]))
+      .toEqual([['P', '1'], ['P2', '12567'], ['P3', '8']])
+  })
+
+  it.each(['小林2026', '小林４２５可带', '小林９１（备注）'])('preserves the entire ambiguous name %s', body => {
+    const result = parseChain('1. ' + body, DEFAULT_POSITIONS)
+    expect(result.issues.map(issue => issue.code)).toEqual(['ambiguous-claim'])
+    expect(result.participants[0]).toMatchObject({ nickname: body, positions: [], originalClaim: '' })
+  })
+
+  it('accepts adjacent valid digits and reports disallowed numbers and unsupported syntax', () => {
     const parsed = parseChain('1. 昵称125\n2. 昵称 4\n3. 昵称 2晚点补款\n附注', DEFAULT_POSITIONS)
     expect(parsed.issues.map(({ code }) => code)).toEqual([
-      'ambiguous-claim', 'invalid-claim', 'ambiguous-claim', 'unrecognized-line',
+      'invalid-claim', 'ambiguous-claim', 'unrecognized-line',
     ])
-    expect(parsed.participants.every(({ positions }) => positions.length === 0)).toBe(true)
+    expect(parsed.participants[0]).toMatchObject({ nickname: '昵称', positions: ['1', '2', '5'] })
+    expect(parsed.participants.slice(1).every(({ positions }) => positions.length === 0)).toBe(true)
   })
 })
 
@@ -53,7 +85,7 @@ describe('arrangement', () => {
     const participants = people(['1', '1', '1', '2可带', '12可拆'], pair)
     const automatic = analyzeDemand(participants, pair)
     expect([...automatic.counts]).toEqual([['1', 4], ['2', 2]])
-    expect(automatic).toMatchObject({ target: 4, fullCarUpperBound: 3, carryCount: 1, splittableCount: 1 })
+    expect(automatic).toMatchObject({ target: 4, fullCarUpperBound: 3, carryCount: 1 })
     expect([...automatic.temperatures]).toEqual([['1', 'cold'], ['2', 'cold']])
     const fixed = { ...pair, carCount: 3 }
     expect([...analyzeDemand(participants, fixed).temperatures]).toEqual([['1', 'hot'], ['2', 'cold']])
@@ -62,7 +94,7 @@ describe('arrangement', () => {
 
   it('prioritizes a cold contributor for their hot position despite a later sequence', () => {
     const settings = { ...pair, carCount: 1 }
-    const participants = people(['1', '1', '12可拆'], settings)
+    const participants = people(['1', '1', '12'], settings)
     const result = arrange(participants, settings)
     expect(result.validation.valid).toBe(true)
     expect(result.cars[0].assignments.map((a) => a.participantId)).toEqual([
@@ -114,21 +146,24 @@ describe('arrangement', () => {
     const settings = { positions: ['1', '2', '3'], carCount: 1 }
     const participants = people(['12', '13'], settings)
     expect(arrange(participants, settings).validation.summary.fullCount).toBe(1)
-    const strict = { ...settings, temperatures: { '1': 'balanced' as const } }
-    expect(arrange(participants, strict).validation.summary.fullCount).toBe(0)
+    // A manual mark changes priority only. It cannot make a scarce seat mandatory for everyone.
+    for (const mark of ['balanced', 'cold'] as const) {
+      const result = arrange(participants, { ...settings, temperatures: { '1': mark } })
+      expect(result.validation).toMatchObject({ valid: true, summary: { fullCount: 1 } })
+    }
   })
 
-  it('makes ordinary cross-car allocation optional and allows marked claims to split', () => {
+  it('fills both cars by splitting a bundle regardless of legacy markers', () => {
     const settings = { positions: ['1', '2', '3'], carCount: 2 }
-    const participants = people(['12', '23', '13'], settings)
-    expect(arrange(participants, settings).validation.summary.fullCount).toBe(0)
-    expect(arrange(participants, { ...settings, allowOrdinaryAcrossCars: true }).validation.summary.fullCount).toBe(2)
-    expect(arrange(people(['12可拆', '23', '13可拆'], settings), settings).validation.summary.fullCount).toBe(2)
+    const result = arrange(people(['12', '23', '13'], settings), settings)
+    expect(result.validation.summary.fullCount).toBe(2)
+    expect(result.objectives.splits).toBe(1)
+    expect(arrange(people(['12可拆', '23', '13可拆'], settings), settings)).toEqual(result)
   })
 
   it('improves split combinations through legal same-position swaps using the main objective', () => {
     const settings = { ...pair, carCount: 2 }
-    const participants = people(['12可拆', '12可拆'], settings)
+    const participants = people(['12', '12'], settings)
     const originals = participants.flatMap((p) => p.positions.map((position, claimIndex) => ({
       participantId: p.id, position, claimIndex,
     })))
@@ -145,7 +180,7 @@ describe('arrangement', () => {
   })
 
   it('never ranks a lower full-car count or cold benefit higher for other preferences', () => {
-    const participants = people(['1', '12可拆', '1'], pair)
+    const participants = people(['1', '12', '1'], pair)
     const a = (p: number, claimIndex: number) => ({
       participantId: participants[p].id, claimIndex, position: participants[p].positions[claimIndex],
     })
@@ -203,10 +238,9 @@ describe('arrangement', () => {
     }
   })
 
-  it('returns a valid seed when the large-input search is skipped', () => {
+  it('fills every car for very large inputs', () => {
     const settings = { ...pair }
     const result = arrange(people(['1'.repeat(190), '2'.repeat(190)], settings), settings)
-    expect(result.searchLimited).toBe(true)
     expect(result.validation.valid).toBe(true)
     expect(result.validation.summary.fullCount).toBe(190)
   })
@@ -241,13 +275,13 @@ describe('independent validator', () => {
     ]))
   })
 
-  it('rejects discarded required positions and cross-car ordinary groups by default', () => {
+  it('requires original cold positions but accepts them in separate cars', () => {
     const p = people(['12'], pair)[0]
     const validate = (cars: Car[]) => validateArrangement([p], pair, cars).issues.map(({ code }) => code)
     const first = { participantId: p.id, position: '1', claimIndex: 0 }
     const second = { participantId: p.id, position: '2', claimIndex: 1 }
     expect(validate([{ assignments: [first] }])).toContain('incomplete-group')
-    expect(validate([{ assignments: [first] }, { assignments: [second] }])).toContain('split-group')
+    expect(validate([{ assignments: [first] }, { assignments: [second] }])).toEqual([])
   })
 
   it('does not use tail shorthand when the only incomplete car is earlier', () => {
@@ -279,7 +313,7 @@ describe('priority fairness and independent six inventory', () => {
       positions: ['1', '2', '3', '5', '6'], carCount: 1,
       temperatures: { '5': 'cold' as const, '6': 'balanced' as const },
     }
-    const participants = people(['6', '1236可拆', '16可拆', '25可拆', '35可拆', '6'], settings)
+    const participants = people(['6', '1236', '16', '25', '35', '6'], settings)
     const off = arrange(participants, settings)
     const on = arrange(participants, { ...settings, prioritizeSix: true })
     expect(on.validation.valid).toBe(true)
@@ -319,7 +353,8 @@ describe('priority fairness and independent six inventory', () => {
     const stock = [{ participantId: participants[1].id, position: '6' as const, claimIndex: 1 }]
     const check = (extra: typeof stock) => validateArrangement(participants, settings, cars, 1, extra)
     expect(check(stock)).toMatchObject({ valid: true, summary: { fullCount: 1, assignedCount: 2 } })
-    expect(check([]).issues.map(({ code }) => code)).toContain('incomplete-group')
+    // Two people claimed one car's 6, so going without it is a loss of priority, not an invalid bundle.
+    expect(check([]).issues.map(({ code }) => code)).not.toContain('incomplete-group')
     expect(check([...stock, ...stock, ...stock, ...stock]).issues.map(({ code }) => code))
       .toEqual(expect.arrayContaining(['inventory-limit', 'reused-claim']))
     expect(check([{ ...stock[0], claimIndex: 0 }]).issues.map(({ code }) => code)).toContain('invalid-inventory-claim')
@@ -334,8 +369,8 @@ describe('priority fairness and independent six inventory', () => {
     const settings = { positions: ['1', '6', '8'], prioritizeSix: true }
     const participants = people(['1', '66'], settings)
     const result = arrange(participants, settings)
-    expect(result.inventorySix).toHaveLength(1)
-    expect(result.validation.summary).toMatchObject({ label: '1车🌧️8', assignedCount: 2, fullCount: 0 })
+    expect(result.inventorySix).toHaveLength(2)
+    expect(result.validation.summary).toMatchObject({ label: '1车🌧️68', assignedCount: 1, fullCount: 0 })
   })
 })
 

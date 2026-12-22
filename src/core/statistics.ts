@@ -61,7 +61,6 @@ export function analyzeDemand(
     fullCarUpperBound: low,
     participantCount: participants.length,
     activeCount: active.length,
-    splittableCount: active.filter((p) => p.splittable).length,
     limitingPositions: positions.filter((p) => counts.get(p) === minSupply || counts.get(p)! < target),
   }
 }

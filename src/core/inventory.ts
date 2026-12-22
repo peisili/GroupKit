@@ -37,7 +37,7 @@ export function allocateInventorySix(
       if (demand.sixMode === 'hot') {
         if (deficit-- > 0) priority.push(claim)
         else remaining.push(claim)
-      } else if (!p.splittable && group.some((index) => assigned?.has(index))
+      } else if (group.some((index) => assigned?.has(index))
         && requiredClaims(p, group, demand).includes(claimIndex)) {
         required.push(claim)
         qualifies = false

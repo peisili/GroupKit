@@ -13,7 +13,6 @@ export interface Participant {
   originalClaim: string
   positions: Position[]
   note: string
-  splittable: boolean
   canCarry: boolean
 }
 
@@ -32,7 +31,6 @@ export interface ArrangementSettings {
   positions: readonly Position[]
   /** Omit for automatic mode. */
   carCount?: number
-  allowOrdinaryAcrossCars?: boolean
   temperatures?: Readonly<Partial<Record<Position, Temperature>>>
   preferenceOrder?: PreferenceOrder
   localSearch?: boolean

@@ -16,3 +16,6 @@ docs/design/compare/
 
 # Wrangler local cache
 .wrangler/
+
+# Images saved from chat (contain real chat nicknames; keep local only)
+/Claude outputs/

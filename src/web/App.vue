@@ -10,12 +10,12 @@ import { validateArrangement } from '../core/validator'
 import { renderRosterImage, carColor, inventoryColor, carLabel } from './image'
 import sample from '../../examples/sample.txt?raw'
 
-const ruleText = `1. 优先齐车，尽量让更多位置上车。
+const ruleText = `1. 优先齐车，尽量让更多位置上车；尾车不一定成行，满车的位置优先按规则分配，尾车用剩余认领补位。
 2. 带冷位优先，具体冷热位根据当次接龙情况决定。
 3. 带位优先不等于包下所有热位：每轮每位带位者最多分到一个热位，一轮分完再分下一轮。带位者都分完后，剩余热位按接龙顺序分给其他人。
 4. 带得越多越优先。部分车会开启带6优先，具体以当车说明为准；带的数量相同时，带冷位优先于带6。
 5. 同等条件下，接龙靠前的优先。
-6. 多位认领尽量安排在同一车，能接受拆车请标注「可拆」，愿意额外多带一个位置请标注「可带」。`
+6. 多位认领尽量安排在同一车，愿意额外多带一个位置请标注「可带」。`
 
 interface Draft {
   prioritizeSix?: boolean
@@ -175,7 +175,7 @@ async function run() {
     draft.value.manualSeats = []
     undoStack.value = []
     selected.value = null
-    message.value = result.searchLimited ? '搜索已达到上限，已显示当前找到的方案。' : '排车完成'
+    message.value = '排车完成'
     if (result.validation.valid) saveHistory()
   } catch (error) { message.value = (error as Error).message }
   finally { busy.value = false }
@@ -312,7 +312,7 @@ function load(item: Draft) {
         <section class="panel">
           <div class="heading"><h2>接龙原文</h2><div class="heading-actions"><button class="quiet" :disabled="!draft.raw" @click="clearChain">清空</button><button class="quiet" @click="load({...initial, raw: sample})">载入匿名示例</button></div></div>
           <textarea v-model="draft.raw" aria-label="接龙原文" rows="5" placeholder="#接龙&#10;1. 示例A 12&#10;2. 示例B 3可带" @input="invalidate"></textarea>
-          <p class="hint">昵称和认领之间留空格，支持「可拆」和「可带」。{{ people.length }} 人已识别。</p>
+          <p class="hint">认领可紧跟昵称，如「小夏2357」，也可用空格或冒号分隔。昵称末尾有数字时请加分隔符。愿意额外多带一个位置请标注「可带」。{{ people.length }} 人已识别。</p>
           <details v-if="people.length || preview.parsed?.issues.length" :open="Boolean(preview.parsed?.issues.length)">
             <summary>解析预览与修正</summary>
             <div v-for="issue in preview.parsed?.issues" :key="issue.line" class="issue">
@@ -326,7 +326,7 @@ function load(item: Draft) {
                 <input :value="person.nickname + (person.originalClaim ? ' ' + person.originalClaim : '')"
                   @change="editLine(Number(person.id.slice(5)), person.sequence + '. ' + ($event.target as HTMLInputElement).value)">
               </label>
-              <span>{{ person.positions.join('、') || '无认领' }}{{ person.splittable ? ' · 可拆' : '' }}{{ person.canCarry ? ' · 可带' : '' }}</span>
+              <span>{{ person.positions.join('、') || '无认领' }}{{ person.canCarry ? ' · 可带' : '' }}</span>
             </div>
           </details>
         </section>

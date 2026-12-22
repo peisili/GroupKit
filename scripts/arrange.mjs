@@ -10,6 +10,7 @@ try {
     options: {
       cars: { type: 'string' },
       positions: { type: 'string' },
+      // Accepted for compatibility. All claims can now cross cars.
       'allow-cross-car': { type: 'boolean' },
       preference: { type: 'string' },
       'no-local-search': { type: 'boolean' },
@@ -24,7 +25,6 @@ try {
   const settings = {
     positions: values.positions?.split(',').map((position) => position.trim()) ?? DEFAULT_POSITIONS,
     carCount: values.cars === undefined ? undefined : Number(values.cars),
-    allowOrdinaryAcrossCars: values['allow-cross-car'],
     preferenceOrder: values.preference,
     localSearch: !values['no-local-search'],
   }
@@ -33,7 +33,7 @@ try {
     console.error(JSON.stringify(parsed.issues, null, 2))
     process.exitCode = 1
   } else {
-    const { cars, demand, validation, searchLimited, objectives, localSearch } = arrange(parsed.participants, settings)
+    const { cars, demand, validation, objectives, localSearch } = arrange(parsed.participants, settings)
     if (!validation.valid) throw new Error(JSON.stringify(validation.issues))
     const people = new Map(parsed.participants.map((participant) => [participant.id, participant]))
     console.log(JSON.stringify({
@@ -41,7 +41,6 @@ try {
       statistics: {
         participants: demand.participantCount,
         active: demand.activeCount,
-        splittable: demand.splittableCount,
         carry: demand.carryCount,
         counts: Object.fromEntries(demand.counts),
         temperatures: Object.fromEntries(demand.temperatures),
@@ -50,7 +49,6 @@ try {
         limitingPositions: demand.limitingPositions,
       },
       summary: validation.summary,
-      searchLimited,
       localSearch,
       objectives: {
         coldPriority: objectives.coldPriority,

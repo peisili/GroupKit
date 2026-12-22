@@ -14,8 +14,6 @@ export function claimGroups(participant: Participant): number[][] {
 }
 
 export function requiredClaims(participant: Participant, group: number[], demand: Demand): number[] {
-  return group.filter((index) => {
-    const position = participant.positions[index]
-    return demand.temperatures.get(position) !== 'hot' || demand.counts.get(position)! <= demand.target
-  })
+  // Only claims with a seat for everyone must be kept. A manual 冷位 mark does not add seats.
+  return group.filter((index) => demand.counts.get(participant.positions[index])! <= demand.target)
 }
