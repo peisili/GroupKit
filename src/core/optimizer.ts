@@ -14,11 +14,11 @@ export function arrange(participants: readonly Participant[], settings: Arrangem
       demand = analyzeDemand(participants, settings, cars.length)
       continue
     }
-    const { inventorySix, explanation, localSearch } = allocation
+    const { explanation, localSearch } = allocation
     return {
-      cars, inventorySix, explanation, localSearch, demand,
-      objectives: arrangementObjectives(participants, settings, demand)(cars, inventorySix),
-      validation: validateArrangement(participants, settings, cars, demand.target, inventorySix),
+      cars, explanation, localSearch, demand,
+      objectives: arrangementObjectives(participants, settings, demand)(cars),
+      validation: validateArrangement(participants, settings, cars, demand.target),
     }
   }
 }

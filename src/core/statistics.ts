@@ -1,5 +1,3 @@
-import { PRIORITY_POSITION } from './types.ts'
-import { INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import type { ArrangementSettings, Participant, Position, Temperature } from './types.ts'
 
 // Fixed mode returns an explicit result for each purchased car, including empty ones.
@@ -53,11 +51,8 @@ export function analyzeDemand(
     temperatures.set(position, settings.temperatures?.[position] ?? automatic)
   }
 
-  const sixCount = counts.get(PRIORITY_POSITION) ?? 0
-  const sixMode = !settings.prioritizeSix ? 'off' : sixCount <= target ? 'cold'
-    : sixCount <= target + INVENTORY_SIX_CAPACITY ? 'secondary' : 'hot'
   return {
-    sixMode, counts, temperatures, target, totalClaims, carryCount,
+    counts, temperatures, target, totalClaims, carryCount,
     fullCarUpperBound: low,
     participantCount: participants.length,
     activeCount: active.length,

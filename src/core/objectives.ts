@@ -1,8 +1,6 @@
-import { PRIORITY_POSITION } from './types.ts'
-import { allocateInventorySix } from './inventory.ts'
 import { claimGroups } from './rules.ts'
 import type { Demand } from './statistics.ts'
-import type { ArrangementSettings, Car, InventorySix, Participant } from './types.ts'
+import type { ArrangementSettings, Car, Participant } from './types.ts'
 
 export function compareScores(a: readonly number[], b: readonly number[]) {
   for (let i = 0; i < a.length; i++) {
@@ -18,7 +16,7 @@ export function arrangementObjectives(
   const bundles = participants.flatMap((p, person) => claimGroups(p)
     .filter((group) => group.length > 1)
     .map((group) => ({ person, group })))
-  return (cars: readonly Car[], inventory: readonly InventorySix[] = allocateInventorySix(participants, settings, demand, cars)) => {
+  return (cars: readonly Car[]) => {
     const hotCounts = new Array<number>(participants.length).fill(0)
     const coldAllocated = new Set<number>()
     const carByClaim = new Array<number[] | undefined>(participants.length)
@@ -35,23 +33,12 @@ export function arrangementObjectives(
         }
         const person = people.get(participantId)!
         const temperature = demand.temperatures.get(position)
-        if (temperature === 'hot' && !(position === PRIORITY_POSITION && demand.sixMode === 'secondary')) {
-          hotCounts[person]++
-        }
+        if (temperature === 'hot') hotCounts[person]++
         if (temperature === 'cold') coldAllocated.add(person)
         const assignedCars = carByClaim[person] ??= []
         assignedCars[claimIndex] = car
       }
     })
-    const stockByPerson = new Map<number, Set<number>>()
-    for (const { participantId, claimIndex } of inventory) {
-      const person = people.get(participantId)!
-      if (demand.sixMode === 'hot') hotCounts[person]++
-      if (demand.sixMode === 'cold') coldAllocated.add(person)
-      const claims = stockByPerson.get(person) ?? new Set<number>()
-      claims.add(claimIndex)
-      stockByPerson.set(person, claims)
-    }
     const coldBenefits = hotCounts.map((count, person) => coldAllocated.has(person) ? count : 0)
     const coldCoverage = coldBenefits.filter(Boolean).length
     const coldPriority = coldBenefits.reduce((sum, count) => sum + count, 0)
@@ -64,10 +51,7 @@ export function arrangementObjectives(
       let used = 0
       for (const index of bundle.group) {
         const car = originalCars[index]
-        if (car === undefined) {
-          if (stockByPerson.get(bundle.person)?.has(index)) used++
-          continue
-        }
+        if (car === undefined) continue
         used++
         byCar.add(car)
       }

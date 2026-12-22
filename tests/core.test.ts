@@ -296,7 +296,7 @@ describe('independent validator', () => {
   })
 })
 
-describe('priority fairness and independent six inventory', () => {
+describe('priority fairness', () => {
   it('gives cold contributors one hot claim each before awarding a second', () => {
     const settings = { positions: ['1', '2', '3', '5'], carCount: 1 }
     const participants = people(['123', '125'], settings)
@@ -306,71 +306,6 @@ describe('priority fairness and independent six inventory', () => {
     expect(result.cars[0].assignments.map((a) => a.participantId)).toEqual(
       [participants[0].id, participants[1].id, participants[0].id, participants[1].id],
     )
-  })
-
-  it('preserves full cars, prioritizes true cold contributors and shares hot claims among six contributors', () => {
-    const settings = {
-      positions: ['1', '2', '3', '5', '6'], carCount: 1,
-      temperatures: { '5': 'cold' as const, '6': 'balanced' as const },
-    }
-    const participants = people(['6', '1236', '16', '25', '35', '6'], settings)
-    const off = arrange(participants, settings)
-    const on = arrange(participants, { ...settings, prioritizeSix: true })
-    expect(on.validation.valid).toBe(true)
-    expect(on.validation.summary).toEqual(off.validation.summary)
-    expect(on.validation.summary.fullCount).toBe(1)
-    expect(off.inventorySix).toEqual([])
-    expect(on.inventorySix).toHaveLength(3)
-    const seats = on.cars[0].assignments
-    expect(seats.find(({ position }) => position === '1')?.participantId).toBe(participants[2].id)
-    expect(seats.find(({ position }) => position === '5')?.participantId).toBe(participants[3].id)
-    expect(seats.find(({ position }) => position === '2')?.participantId).toBe(participants[3].id)
-    expect(seats.find(({ position }) => position === '3')?.participantId).toBe(participants[1].id)
-  })
-
-  it('shares hot positions among six contributors before assigning leftovers by chain order', () => {
-    const settings = {
-      positions: ['1', '2', '3', '6'], carCount: 1, prioritizeSix: true,
-      temperatures: { '6': 'balanced' as const },
-    }
-    const participants = people(['6', '1236', '126', '3'], settings)
-    const result = arrange(participants, settings)
-    expect(result.validation.valid).toBe(true)
-    expect(result.validation.summary.fullCount).toBe(1)
-    const hotRecipients = result.cars[0].assignments
-      .filter(({ position }) => position !== '6').map(({ participantId }) => participantId)
-    expect(hotRecipients.filter((id) => id === participants[1].id)).toHaveLength(2)
-    expect(hotRecipients.filter((id) => id === participants[2].id)).toHaveLength(1)
-  })
-
-  it('uses stock independently of a normal six and can leave two stock units unused', () => {
-    const settings = { positions: ['1', '6'], carCount: 1, prioritizeSix: true, temperatures: { '6': 'cold' as const } }
-    const participants = people(['6', '16'], settings)
-    const cars = [{ assignments: [
-      { participantId: participants[1].id, position: '1', claimIndex: 0 },
-      { participantId: participants[0].id, position: '6', claimIndex: 0 },
-    ] }]
-    const stock = [{ participantId: participants[1].id, position: '6' as const, claimIndex: 1 }]
-    const check = (extra: typeof stock) => validateArrangement(participants, settings, cars, 1, extra)
-    expect(check(stock)).toMatchObject({ valid: true, summary: { fullCount: 1, assignedCount: 2 } })
-    // Two people claimed one car's 6, so going without it is a loss of priority, not an invalid bundle.
-    expect(check([]).issues.map(({ code }) => code)).not.toContain('incomplete-group')
-    expect(check([...stock, ...stock, ...stock, ...stock]).issues.map(({ code }) => code))
-      .toEqual(expect.arrayContaining(['inventory-limit', 'reused-claim']))
-    expect(check([{ ...stock[0], claimIndex: 0 }]).issues.map(({ code }) => code)).toContain('invalid-inventory-claim')
-    expect(check([{ ...stock[0], participantId: participants[0].id, claimIndex: 0 }]).issues.map(({ code }) => code))
-      .toContain('reused-claim')
-    expect(validateArrangement(participants, { ...settings, prioritizeSix: false }, cars, 1, stock).issues.map(({ code }) => code))
-      .toContain('inventory-limit')
-    expect(arrange(participants, settings).inventorySix).toHaveLength(1)
-  })
-
-  it('leaves normal vacancies unchanged when inventory is independently assigned', () => {
-    const settings = { positions: ['1', '6', '8'], prioritizeSix: true }
-    const participants = people(['1', '66'], settings)
-    const result = arrange(participants, settings)
-    expect(result.inventorySix).toHaveLength(2)
-    expect(result.validation.summary).toMatchObject({ label: '1车🌧️68', assignedCount: 1, fullCount: 0 })
   })
 })
 
@@ -385,7 +320,7 @@ describe('manual seats', () => {
 
   it('counts a typed name as filling the seat', () => {
     expect(validateArrangement(participants, settings, cars).summary.label).toBe('2车🌧️3')
-    const result = validateArrangement(participants, settings, cars, undefined, [], [{ car: 1, position: '3', name: '小王' }])
+    const result = validateArrangement(participants, settings, cars, undefined, [{ car: 1, position: '3', name: '小王' }])
     expect(result.valid).toBe(true)
     expect(result.summary.label).toBe('2车')
     expect(result.summary.fullCount).toBe(2)
@@ -393,7 +328,7 @@ describe('manual seats', () => {
   })
 
   it('rejects typed names on occupied, repeated, missing or empty seats', () => {
-    const codes = (seats: ManualSeat[]) => validateArrangement(participants, settings, cars, undefined, [], seats)
+    const codes = (seats: ManualSeat[]) => validateArrangement(participants, settings, cars, undefined, seats)
       .issues.map(({ code }) => code)
     expect(codes([{ car: 1, position: '1', name: '小王' }])).toEqual(['duplicate-position'])
     expect(codes([{ car: 1, position: '3', name: '小王' }, { car: 1, position: '3', name: '小李' }])).toEqual(['duplicate-position'])

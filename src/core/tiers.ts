@@ -1,9 +1,7 @@
-import { INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import { improveArrangement, MAX_CANDIDATES } from './local-search.ts'
 import { arrangementObjectives } from './objectives.ts'
 import type { Demand } from './statistics.ts'
-import { PRIORITY_POSITION } from './types.ts'
-import type { AllocationExplanation, ArrangementSettings, Assignment, Car, InventorySix, Participant } from './types.ts'
+import type { AllocationExplanation, ArrangementSettings, Assignment, Car, Participant } from './types.ts'
 
 type Claim = Assignment & { claimIndex: number }
 interface Extra { participant: Participant; position: string }
@@ -35,19 +33,16 @@ export function allocateSeats(people: readonly Participant[], settings: Arrangem
 function distributeTiers(people: readonly Participant[], settings: ArrangementSettings, demand: Demand,
   k: number, gaps: string[], reserved: ReadonlySet<Participant>) {
   const { positions } = settings
-  const secondary = (s: string) => s === PRIORITY_POSITION && demand.sixMode === 'secondary'
-  const hot = (s: string) => !secondary(s) && demand.temperatures.get(s) === 'hot'
+  const hot = (s: string) => demand.temperatures.get(s) === 'hot'
   const claims: Claim[] = people.flatMap(p => p.positions.map((position, claimIndex) =>
     ({ participantId: p.id, position, claimIndex })))
   const byId = new Map(people.map(p => [p.id, p]))
   const used = new Set<Claim>()
-  const inventorySix: InventorySix[] = []
   const explanation: AllocationExplanation = { awards: [], rejected: [] }
   const tailCount = settings.carCount === undefined ? Math.min(1, demand.target - k) : settings.carCount - k
   const full: Car[] = Array.from({ length: k }, () => ({ assignments: [] }))
   const tail: Car[] = Array.from({ length: tailCount }, () => ({ assignments: [] }))
   const cold = new Map<string, number>()
-  const stock = (a: Claim) => inventorySix.push({ ...a, position: PRIORITY_POSITION })
   const extras: Extra[] = []
   const matched = new Set<Participant>()
   function place(group: Car[], a: Assignment) {
@@ -76,21 +71,10 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
     return taken
   }
   const fullCold = takeCold(k)
-  for (const a of claims) {
-    if (a.position !== PRIORITY_POSITION || hot(a.position) || used.has(a)) continue
-    if (!settings.prioritizeSix || inventorySix.length >= INVENTORY_SIX_CAPACITY) continue
-    stock(a)
-    used.add(a)
-  }
-  for (const a of fullCold) {
-    if (!secondary(a.position)) cold.set(a.participantId, (cold.get(a.participantId) ?? 0) + 1)
-  }
+  for (const a of fullCold) cold.set(a.participantId, (cold.get(a.participantId) ?? 0) + 1)
   const byPerson = new Map(people.map(p => [p.id, [] as Claim[]]))
   for (const a of claims) if (hot(a.position)) byPerson.get(a.participantId)!.push(a)
-  const order = people.map(p => {
-    const real = cold.get(p.id) ?? 0
-    return { p, real, total: real + p.positions.filter(secondary).length }
-  }).sort((a, b) => b.total - a.total || b.real - a.real)
+  const order = people.map(p => ({ p, total: cold.get(p.id) ?? 0 })).sort((a, b) => b.total - a.total)
   let round = 0
   for (const group of [full, tail]) {
     const seated = group === full ? fullCold : takeCold(tail.length)
@@ -99,8 +83,7 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
     type Ticket = { p: Participant; round: number; stage: number; claim?: Claim }
     const tickets: Ticket[] = []
     const buckets = new Map(positions.filter(hot).map(pos => [pos, {
-      capacity: group.length - (group === full ? gaps.filter(gap => gap === pos).length : 0) +
-        (group === full && pos === PRIORITY_POSITION && demand.sixMode === 'hot' ? INVENTORY_SIX_CAPACITY : 0),
+      capacity: group.length - (group === full ? gaps.filter(gap => gap === pos).length : 0),
       owners: [] as Ticket[],
     }]))
     function insert(t: Ticket, seen: Set<string>): boolean {
@@ -153,21 +136,16 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
       if (!total) while (grant(p, 4)) { /* exhaust this signup */ }
     }
     const seats = [...seated, ...tickets.map(t => t.claim!)]
-    if (group === full && gaps.length && !seatCarriers(seats)) return { matched, inventorySix, explanation }
+    if (group === full && gaps.length && !seatCarriers(seats)) return { matched, explanation }
     // Seat smaller bundles first, without changing the award sequence.
-    const spare = new Set<Claim>()
     const placed = new Set(group.flatMap(c => c.assignments))
     for (const a of [...seated, ...[...tickets].sort((x, y) => x.p.positions.length - y.p.positions.length).map(t => t.claim!)]) {
-      if (placed.has(a) || place(group, a)) continue
-      stock(a)
-      spare.add(a)
+      if (!placed.has(a)) place(group, a)
     }
     if (group === tail) fillTail()
     for (const ticket of tickets) {
-      const a = ticket.claim!
-      const extra = spare.has(a)
-      explanation.awards.push({ ...a, nickname: ticket.p.nickname, stage: ticket.stage, round: ticket.round,
-        reason: (ticket.stage === 2 ? '按贡献分轮' : '剩余热位按接龙顺序') + (extra ? '（额外6号）' : '') })
+      explanation.awards.push({ ...ticket.claim!, nickname: ticket.p.nickname, stage: ticket.stage, round: ticket.round,
+        reason: ticket.stage === 2 ? '按贡献分轮' : '剩余热位按接龙顺序' })
     }
   }
   // Give every gap to a different carrier who also holds a seat in that car.
@@ -226,7 +204,6 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
   for (const a of claims) {
     const nickname = byId.get(a.participantId)!.nickname
     if (!used.has(a)) explanation.rejected.push({ ...a, nickname, reason: '名额已按优先级、轮次和接龙顺序占用' })
-    else if (secondary(a.position)) explanation.awards.push({ ...a, nickname, stage: 1, round: 1, reason: '次一级冷位' })
   }
   for (const { participant, position } of extras) {
     explanation.awards.push({ participantId: participant.id, position, claimIndex: null,
@@ -241,7 +218,7 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
     for (const group of [full, tail]) {
       if (group.length < 2) continue
       const result = improveArrangement(group, positions, [], candidate => {
-        const score = objective(candidate, [])
+        const score = objective(candidate)
         return [score.full, score.completeGroups, -score.splits]
       }, anchored, MAX_CANDIDATES - localSearch.checked)
       group.splice(0, group.length, ...result.cars)
@@ -250,5 +227,5 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
       localSearch.limited ||= result.limited
     }
   }
-  return { cars: [...full, ...tail], matched, inventorySix, explanation, localSearch }
+  return { cars: [...full, ...tail], matched, explanation, localSearch }
 }

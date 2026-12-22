@@ -4,15 +4,15 @@ import { parseChain } from '../src/core/parser.ts'
 import { DEFAULT_POSITIONS as positions } from '../src/core/types.ts'
 import { validateArrangement } from '../src/core/validator.ts'
 
-function run(raw: string, carCount = 1, prioritizeSix = false) {
+function run(raw: string, carCount = 1) {
   const { participants, issues } = parseChain(raw, positions)
   expect(issues).toEqual([])
-  const settings = { positions, carCount, prioritizeSix }
+  const settings = { positions, carCount }
   const result = arrange(participants, settings)
   expect(result.validation.issues).toEqual([])
   expect(result.validation.summary.fullCount).toBe(carCount)
   const { awards, rejected } = result.explanation
-  const assigned = [...result.cars.flatMap(c => c.assignments), ...result.inventorySix]
+  const assigned = result.cars.flatMap(c => c.assignments)
   expect(assigned.length + rejected.length).toBe(result.demand.totalClaims)
   for (const a of awards) expect(assigned).toContainEqual({
     participantId: a.participantId, position: a.position, claimIndex: a.claimIndex,
@@ -41,21 +41,6 @@ it('A shares six hot seats among five cold contributors, keeping each combinatio
   }
 })
 
-it('B exchanges X to seat 2 so Y wins in the same round', () => {
-  const r = run(`#接龙
-带6测试
-1. Y 61
-2. Z 62
-3. X 512
-4. P 3
-5. Q 7
-6. R 8`, 1, true)
-  expect(r.rounds(2)).toEqual(['X1', 'Y1'])
-  expect(r.awards.filter(a => a.stage === 2).map(a => a.position)).toEqual(['2', '1'])
-  expect(r.rounds(1).sort()).toEqual(['Y1', 'Z1'])
-  expect(r.inventorySix).toHaveLength(1)
-})
-
 it('C distributes 2+2 and the independent validator rejects 3+1', () => {
   const r = run(`#接龙
 分轮对照
@@ -71,41 +56,13 @@ it('C distributes 2+2 and the independent validator rejects 3+1', () => {
     .toContain('round-fairness')
 })
 
-it('D counts scarce normal and extra sixes as first-round hot seats', () => {
-  const r = run(`#接龙
-库存不足
-1. A 561
-2. B 761
-3. C 861
-4. D 361
-5. E 261`, 1, true)
-  expect(r.inventorySix).toHaveLength(3)
-  expect(r.rounds(2)).toEqual(['A1', 'B1', 'C1', 'D1', 'E1'])
-  expect(r.awards.filter(a => a.position === '6')).toHaveLength(4)
-  expect(r.rounds(3)).toEqual([])
-  const sparse = run('1. A 61\n2. B 23578', 1, true)
-  expect(sparse.inventorySix).toEqual([])
-})
-
-it('treats an exactly sufficient six as a normal cold contribution', () => {
-  const r = run('1. S 1\n2. A 61\n3. P 23578', 1, true)
-  expect(r.demand.sixMode).toBe('cold')
-  expect(r.rounds(2)).toEqual(['A1'])
-  expect(r.rounds(3)).toEqual([])
-})
-
-it('shares in the unified round in order up to the stock boundary', () => {
-  const r = run('1. A 6123\n2. B 6123\n3. C 6123\n4. D 6123\n5. P 578', 1, true)
-  expect(r.demand.sixMode).toBe('secondary')
-  expect(r.rounds(1).sort()).toEqual(['A1', 'B1', 'C1', 'D1'])
-  expect(r.rounds(2)).toEqual(['A1', 'B1', 'C1'])
-})
-
-it('uses chain order for all hot claims above the stock boundary without six priority', () => {
-  const r = run('1. A 6123\n2. B 6123\n3. C 6123\n4. D 6123\n5. E 6123\n6. P 578', 1, true)
-  expect(r.demand.sixMode).toBe('hot')
-  expect(r.rounds(4)).toEqual(['A1', 'A1', 'A1', 'A1', 'B1', 'C1', 'D1'])
-  expect(r.rejected.filter(a => a.nickname === 'E')).toHaveLength(4)
+it('treats 6 like any other position', () => {
+  const cold = run('1. S 1\n2. A 61\n3. P 23578')
+  expect(cold.rounds(2)).toEqual(['A1'])
+  const hot = run('1. S 1\n2. A 61\n3. B 6\n4. P 23578')
+  expect(hot.demand.temperatures.get('6')).toBe('hot')
+  expect(hot.rounds(2)).toEqual([])
+  expect(hot.rounds(4)).toEqual(['S1', 'A1'])
 })
 
 it('exchanges the first choice to protect a later unique option', () => {
@@ -144,12 +101,6 @@ it('matches exhaustive owner enumeration for every pair of nonempty hot subsets'
     expect(result.participants.slice(0, 4).map(p => result.awards.filter(x => x.participantId === p.id).length))
       .toEqual(expected)
   }
-})
-
-it('uses one contribution order in each of two rounds', () => {
-  const r = run('1. A 51237\n2. B 61237\n3. C 6\n4. P 8', 1, true)
-  expect(r.awards.filter(a => a.stage > 1).map(a => [a.nickname, a.stage, a.round]))
-    .toEqual([['A', 2, 1], ['B', 2, 1], ['A', 2, 2], ['B', 2, 2]])
 })
 
 it('does not give cold priority for a carried seat', () => {
@@ -196,16 +147,15 @@ it('detects a stage-four skip that requires exchanging the existing 5 first', ()
   expect(result.issues).toContainEqual(expect.objectContaining({ code: 'priority-skip' }))
 })
 
-it('E1 orders 36 > 66 > 3 > 6 even when the chain is reversed', () => {
-  const raw = '1. D 61\n2. C 31\n3. B 661\n4. A 361\n5. P 2578\n6. Q 2578'
-  const two = run(raw, 2, true)
-  expect(two.rounds(2)).toEqual(['A1', 'B1'])
-  expect(run(raw + '\n7. R 23578', 3, true).rounds(2)).toEqual(['A1', 'B1', 'C1'])
-  // Earlier D with one secondary contribution must not displace A.
-  const wrong = two.cars.map(c => ({ assignments: c.assignments.map(a =>
-    a.position === '1' && a.participantId === two.participants[3].id
-      ? { ...a, participantId: two.participants[0].id, claimIndex: 1 } : a) }))
-  expect(validateArrangement(two.participants, two.settings, wrong, 2, two.inventorySix).issues)
+it('E1 orders contributors by cold count, then by chain order', () => {
+  const raw = '1. C 31\n2. B 81\n3. A 381\n4. P 2567\n5. Q 2567'
+  const r = run(raw, 2)
+  expect(r.rounds(2)).toEqual(['A1', 'C1'])
+  // An earlier signup with fewer cold seats must not displace A.
+  const wrong = r.cars.map(c => ({ assignments: c.assignments.map(a =>
+    a.position === '1' && a.participantId === r.participants[2].id
+      ? { ...a, participantId: r.participants[1].id, claimIndex: 1 } : a) }))
+  expect(validateArrangement(r.participants, r.settings, wrong, 2).issues)
     .toContainEqual(expect.objectContaining({ code: 'round-fairness' }))
 })
 
@@ -218,18 +168,12 @@ it('E3 fills two cars by splitting overlapping cold pairs and respects contribut
   const raw = '1. A 3561\n2. B 328\n3. C 528\n4. D 71\n5. E 71\n6. F 8\n7. G 6可带\n8. H 6'
   const { participants, issues } = parseChain(raw, positions)
   expect(issues).toEqual([])
-  const settings = { positions, carCount: 2, prioritizeSix: true }
+  const settings = { positions, carCount: 2 }
   const r = arrange(participants, settings)
   expect(r.validation.issues).toEqual([])
   expect(r.validation.summary.fullCount).toBe(2)
-  expect(r.explanation.awards.filter(a => a.stage === 2).map(a => a.nickname)).toEqual(['A', 'B', 'C', 'D'])
+  expect(r.explanation.awards.filter(a => a.stage === 2).map(a => a.nickname)).toEqual(['A', 'B', 'C', 'D', 'E'])
   expect(r.objectives.splits).toBe(1)
-})
-
-it('E4 gives four secondary copies priority over three real cold copies', () => {
-  const r = run('1. A 333111\n2. B 6666111\n3. P 2578\n4. Q 2578\n5. R 2578', 3, true)
-  expect(r.rounds(2)).toEqual(['B1', 'A1', 'B2'])
-  expect(r.rounds(1)).toHaveLength(4)
 })
 
 const regressionChain = `#接龙
@@ -257,38 +201,22 @@ const regressionChain = `#接龙
 21. PU 2357
 22. PV 33`
 
-it('shares 16 hot seats across rounds on the real automatic four-car chain', () => {
+it('arranges the real automatic four-car chain', () => {
   const { participants, issues } = parseChain(regressionChain, positions)
   expect(issues).toEqual([])
   expect(participants[0]).toMatchObject({ nickname: 'PA', positions: [] })
-  const r = arrange(participants, { positions, prioritizeSix: true })
+  const r = arrange(participants, { positions })
   expect(r.validation.issues).toEqual([])
-  expect(r.validation.summary).toMatchObject({ label: '4车🌧️68', fullCount: 3 })
-  const seats = r.cars.flatMap(c => c.assignments)
+  expect(r.validation.summary).toMatchObject({ label: '4车🌧️8', fullCount: 3 })
+  expect(r.demand.temperatures.get('6')).toBe('hot')
   const names = new Map(participants.map(p => [p.id, p.nickname]))
-  const hot = (name: string) => seats.filter(a => names.get(a.participantId) === name &&
-    '1257'.includes(a.position)).map(a => a.position).sort().join('')
-  expect([hot('PB'), hot('PD')].sort()).toEqual(['125', '257'])
-  expect([hot('PU'), hot('PS'), hot('PE'), hot('PR'), hot('PK'), hot('PG'), hot('PF')])
-    .toEqual(['257', '17', '12', '1', '7', '5', ''])
-  expect(r.inventorySix).toHaveLength(2)
   const full = r.cars.slice(0, 3).flatMap(c => c.assignments)
-  const owners = (pos: string) => full.filter(a => a.position === pos).map(a => names.get(a.participantId)).sort()
-  expect(owners('3')).toEqual(['PO', 'PU', 'PV'])
-  expect(owners('8')).toEqual(['PC', 'PK', 'PQ'])
-  expect(full.filter(a => '1257'.includes(a.position)).map(a => names.get(a.participantId)).sort())
-    .toEqual(['PB', 'PB', 'PD', 'PD', 'PE', 'PE', 'PK', 'PR', 'PS', 'PS', 'PU', 'PU'])
-  expect(r.cars[3].assignments.find(a => a.position === '3')?.claimIndex).toBe(1)
-  expect([...seats, ...r.inventorySix].filter(a => a.position === '6').map(a => names.get(a.participantId)).sort())
-    .toEqual(['PB', 'PD', 'PE', 'PR', 'PS'])
-  const round = (k: number) => r.explanation.awards.filter(a => a.stage === 2 && a.round === k).map(a => a.nickname)
-  expect(round(1)).toEqual(['PK', 'PU', 'PB', 'PD', 'PE', 'PR', 'PS'])
-  expect(round(2)).toEqual(['PU', 'PB', 'PD', 'PE', 'PS'])
-  expect(round(3)).toEqual(['PU', 'PB', 'PD'])
-  expect(round(4)).toEqual([])
-  expect(r.objectives.splits).toBe(3)
-  expect(r.cars[3].assignments.filter(a => '1257'.includes(a.position)).map(a => names.get(a.participantId)).sort())
-    .toEqual(['PB', 'PD', 'PG', 'PU'])
+  const seats = (name: string, from = full) =>
+    from.filter(a => names.get(a.participantId) === name).map(a => a.position).sort().join('')
+  // PU and PK bring a cold seat, then the chain order decides.
+  expect(Object.fromEntries(['PU', 'PK', 'PB', 'PD', 'PO', 'PC', 'PQ', 'PV'].map(name => [name, seats(name)])))
+    .toEqual({ PU: '2357', PK: '78', PB: '12567', PD: '1256', PO: '3', PC: '8', PQ: '8', PV: '3' })
+  expect(seats('PE')).toBe('16')
 })
 
 it('rejects swapping a full-car contributor with an earlier ordinary tail claimant', () => {
@@ -314,7 +242,7 @@ it('uses only full cold claims for priority across two fixed tails', () => {
   expect(r.explanation.awards.map(a => [a.nickname, a.stage])).toEqual([['B', 2], ['A', 4], ['C', 4]])
 })
 
-it('rejects the original four-car allocation for skipping PS and PU', () => {
+it('rejects the original four-car allocation for skipping PU', () => {
   const { participants } = parseChain(regressionChain, positions)
   // Columns follow the normal 1, 2, 3, 5, 6, 7, 8 order. PV has two copies of 3.
   const cars = [
@@ -327,25 +255,22 @@ it('rejects the original four-car allocation for skipping PS and PU', () => {
     return { participantId: p.id, position: positions[i],
       claimIndex: name === 'PV' ? car - 2 : p.positions.indexOf(positions[i]) }
   }) }))
-  const stock = [{ participantId: participants.find(p => p.nickname === 'PS')!.id, position: '6' as const, claimIndex: 1 }]
-  const settings = { positions, prioritizeSix: true }
-  expect(validateArrangement(participants, settings, cars, 4, stock, [], false).valid).toBe(true)
-  const check = validateArrangement(participants, settings, cars, 4, stock)
+  const settings = { positions }
+  const check = validateArrangement(participants, settings, cars, 4)
   expect(check.summary.label).toBe('4车🌧️8')
   expect(check.valid).toBe(false)
-  const messages = check.issues.filter(i => i.code === 'round-fairness').map(i => i.message)
-  expect(messages).toEqual(expect.arrayContaining([expect.stringContaining('PS'), expect.stringContaining('PU')]))
+  expect(check.issues.map(i => i.message)).toContainEqual(expect.stringContaining('让给 PU'))
 })
 
-it.each([true, false])('honours manual cold marks on a fixed two-car plan (带6优先 %s)', prioritizeSix => {
+it('honours manual cold marks on a fixed two-car plan', () => {
   const { participants } = parseChain(regressionChain, positions)
-  const r = arrange(participants, { positions, carCount: 2, prioritizeSix, temperatures: { '3': 'cold', '8': 'cold' } })
+  const r = arrange(participants, { positions, carCount: 2, temperatures: { '3': 'cold', '8': 'cold' } })
   expect(r.validation.issues).toEqual([])
   expect(r.validation.summary.fullCount).toBe(2)
   const seats = (name: string) => r.cars.flatMap(c => c.assignments)
     .filter(a => participants.find(p => p.id === a.participantId)!.nickname === name).map(a => a.position).sort()
   expect(seats('PK')).toEqual(['7', '8'])
-  expect(seats('PU')).toEqual(prioritizeSix ? ['2', '3', '5'] : ['2', '3', '5', '7'])
+  expect(seats('PU')).toEqual(['2', '3', '5', '7'])
 })
 
 it('stays valid and reaches the best full-car count on random chains, including 可带', () => {
@@ -359,7 +284,7 @@ it('stays valid and reaches the best full-car count on random chains, including 
     }).join('\n')
     const { participants } = parseChain(raw, positions)
     const settings = {
-      positions, prioritizeSix: i % 2 === 0, ...(i % 3 ? {} : { carCount: 1 + next(4) }),
+      positions, ...(i % 3 ? {} : { carCount: 1 + next(4) }),
       ...(i % 5 ? {} : { temperatures: { '3': 'cold' as const, '8': 'cold' as const } }),
     }
     const r = arrange(participants, settings)

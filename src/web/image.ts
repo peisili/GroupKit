@@ -1,5 +1,4 @@
 const colors = ['#a8d8ff', '#d9b8fa', '#ffd29b', '#ffb5bd', '#aebdff', '#ffd982', '#f5aee0', '#94def2']
-export const inventoryColor = '#bce5b5'
 export function carColor(car: number) { return colors[car % colors.length] }
 
 const numerals = new Intl.NumberFormat('zh-CN-u-nu-hanidec', { useGrouping: false })

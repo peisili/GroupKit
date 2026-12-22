@@ -73,23 +73,19 @@ test('tail labels show missing positions and the installed shell works offline',
 })
 
 
-test('keeps every original row and marks independent six inventory', async ({ page }) => {
+test('keeps every original row in order', async ({ page }) => {
   await page.goto('/')
-  await page.getByLabel('接龙原文').fill('库存测试\n01. 领位 １２３５６７８\n03. 候补 ６\n05. 等待认领')
-  const toggle = page.getByRole('switch', { name: /带6优先/ })
+  await page.getByLabel('接龙原文').fill('原序测试\n01. 领位 １２３５６７８\n03. 候补 ６\n05. 等待认领')
   const run = page.getByRole('button', { name: '开始排车' })
   await page.getByLabel('排车方式').selectOption({ label: '指定车数' })
-  await expect(toggle).not.toBeChecked()
   await run.click()
   await expect(page.locator('.summary')).toHaveText('1车')
-  await toggle.check()
-  await run.click()
+  await expect(page.getByText(/带6|额外6/)).toHaveCount(0)
   await expect(page.locator('.roster-row')).toHaveCount(3)
   await expect(page.locator('.sequence')).toHaveText(['01.', '03.', '05.'])
   await expect(page.locator('.roster-row strong')).toHaveText(['领位', '候补', '等待认领'])
   await expect(page.locator('.roster-row').first()).toContainText(/１\s*２\s*３\s*５\s*６\s*７\s*８/)
-  await expect(page.getByText('额外6', { exact: true })).toBeVisible()
-  await expect(page.locator('.roster-row').nth(1).locator('.stock')).toHaveText('６')
+  await expect(page.locator('.roster-row').nth(1)).toHaveClass(/unassigned/)
 })
 
 test('long rosters export as a two-column image', async ({ page }) => {
@@ -150,14 +146,14 @@ test('clear empties the chain and its result but keeps settings', async ({ page 
   const clear = page.getByRole('button', { name: '清空', exact: true })
   await expect(clear).toBeDisabled()
   await input.fill('清空测试\n1. 示例甲 1235678')
-  await page.getByRole('switch', { name: /带6优先/ }).check()
+  await page.getByLabel('排车方式').selectOption({ label: '指定车数' })
   await page.getByRole('button', { name: '开始排车' }).click()
   await expect(page.locator('.summary')).toHaveText('1车')
   await clear.click()
   await expect(input).toHaveValue('')
   await expect(page.locator('.summary')).toHaveCount(0)
   await expect(page.locator('.roster')).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: /带6优先/ })).toBeChecked()
+  await expect(page.getByRole('spinbutton', { name: '指定车数' })).toHaveValue('1')
   await expect(clear).toBeDisabled()
 })
 
@@ -181,6 +177,7 @@ test('shows fixed rules without allocation logs or saved debug data', async ({ p
   const diagnostics = page.locator('.diagnostics')
   await expect(diagnostics.getByText('排车规则说明')).toBeVisible()
   await expect(diagnostics).toContainText('3. 带位优先不等于包下所有热位：每轮每位带位者最多分到一个热位，一轮分完再分下一轮。带位者都分完后，剩余热位按接龙顺序分给其他人。')
+  await expect(diagnostics).toContainText('4. 带的冷位越多越优先。')
   await expect(diagnostics).toContainText('6. 多位认领尽量安排在同一车，愿意额外多带一个位置请标注「可带」。')
   await expect(diagnostics).not.toContainText('可拆')
   await expect(diagnostics).not.toContainText(/阶段 2|第 1 轮|未分配认领/)
@@ -208,4 +205,21 @@ test('arranges adjacent digits and flags an invalid run for confirmation', async
   await input.fill('1. j.lemon8\n2. 不吃香菜、127\n3. Nana🍓✨33\n4. 示例A56可带')
   await page.getByRole('button', { name: '开始排车' }).click()
   await expect(page.locator('.roster-row strong')).toHaveText(['j.lemon', '不吃香菜', 'Nana🍓✨', '示例A'])
+})
+
+test('asks to arrange again after loading a result saved with 带6优先', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    const draft = { raw: '旧记录\n1. 示例甲 1235678\n2. 示例乙 6', positionText: '1235678', carCount: 1, temperatures: {},
+      prioritizeSix: true, inventorySix: [{ participantId: 'line-3', position: '6', claimIndex: 0 }], locks: ['0:1'],
+      cars: [{ assignments: [...'1235678'].map((position, claimIndex) => ({ participantId: 'line-2', position, claimIndex })) }] }
+    localStorage.setItem('groupkit-v2', JSON.stringify({ draft, history: [draft] }))
+  })
+  await page.reload()
+  await expect(page.locator('.summary')).toHaveCount(0)
+  await page.getByText('本地历史', { exact: true }).click()
+  await expect(page.locator('.history-row')).toContainText('旧记录 · 待排车')
+  await page.getByRole('button', { name: '开始排车' }).click()
+  await expect(page.locator('.summary')).toHaveText('1车')
+  expect(await page.evaluate(() => localStorage.getItem('groupkit-v2'))).not.toMatch(/Six"/)
 })

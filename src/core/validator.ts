@@ -1,8 +1,6 @@
-import { PRIORITY_POSITION } from './types.ts'
-import { INVENTORY_SIX_CAPACITY } from './inventory.ts'
 import { claimGroups, requiredClaims } from './rules.ts'
 import { analyzeDemand } from './statistics.ts'
-import type { ArrangementSettings, Car, InventorySix, Issue, ManualSeat, Participant, Position } from './types.ts'
+import type { ArrangementSettings, Car, Issue, ManualSeat, Participant, Position } from './types.ts'
 
 export function summarizeCars(cars: readonly Car[], positions: readonly Position[], manualSeats: readonly ManualSeat[] = []) {
   const details = cars.map((car, index) => {
@@ -30,7 +28,6 @@ export function summarizeCars(cars: readonly Car[], positions: readonly Position
 export function validateArrangement(
   participants: readonly Participant[], settings: ArrangementSettings, cars: readonly Car[],
   plannedTotal = settings.carCount ?? cars.length,
-  inventorySix: readonly InventorySix[] = [],
   manualSeats: readonly ManualSeat[] = [],
   checkFairness = true,
 ) {
@@ -101,45 +98,26 @@ export function validateArrangement(
     manualKeys.add(key)
   }
 
-  const inventoryClaims = new Map<string, Set<number>>()
-  if (inventorySix.length > INVENTORY_SIX_CAPACITY || (inventorySix.length && !settings.prioritizeSix)) {
-    report('inventory-limit', `额外库存${PRIORITY_POSITION}号未启用或超过3份。`)
-  }
-  for (const { participantId, position, claimIndex } of inventorySix) {
-    if (position !== PRIORITY_POSITION || !Number.isInteger(claimIndex) || people.get(participantId)?.positions[claimIndex] !== PRIORITY_POSITION) {
-      report('invalid-inventory-claim', `额外库存须对应原始${PRIORITY_POSITION}号认领。`)
-      continue
-    }
-    const claims = inventoryClaims.get(participantId) ?? new Set<number>()
-    if (claims.has(claimIndex) || placed.get(participantId)?.has(claimIndex)) {
-      report('reused-claim', `同一份${PRIORITY_POSITION}号认领被重复使用。`)
-    }
-    claims.add(claimIndex)
-    inventoryClaims.set(participantId, claims)
-  }
-
   for (const [id, claims] of placed) {
     const p = people.get(id)!
     for (const group of claimGroups(p)) {
       const used = group.filter((index) => claims.has(index))
       if (!used.length) continue
-      if (requiredClaims(p, group, demand).some((index) => !claims.has(index) && !inventoryClaims.get(id)?.has(index))) {
+      if (requiredClaims(p, group, demand).some((index) => !claims.has(index))) {
         report('incomplete-group', `${p.nickname} 的组合缺少不得舍弃的位置。`)
       }
     }
   }
   if (checkFairness && !issues.length) {
-    const hot = (pos: string) => demand.temperatures.get(pos) === 'hot' && !(demand.sixMode === 'secondary' && pos === PRIORITY_POSITION)
+    const hot = (pos: string) => demand.temperatures.get(pos) === 'hot'
     const stats = participants.map((p, order) => {
-      const indices = new Set([...placed.get(p.id)?.keys() ?? [], ...inventoryClaims.get(p.id) ?? []])
+      const indices = new Set(placed.get(p.id)?.keys() ?? [])
       const seats = [...indices].map(i => p.positions[i])
-      const secondary = (pos: string) => demand.sixMode === 'secondary' && pos === PRIORITY_POSITION
       const fullSeats = [...placed.get(p.id) ?? []].filter(([, j]) => cars[j].assignments.length === settings.positions.length)
         .map(([i]) => p.positions[i])
-      const fullCount = fullSeats.filter(hot).length + (hot('6') ? inventoryClaims.get(p.id)?.size ?? 0 : 0)
-      const cold = fullSeats.filter(pos => !secondary(pos) && demand.temperatures.get(pos) === 'cold').length
-      const total = cold + p.positions.filter(secondary).length
-      return { p, order, fullCount, indices, cold, total, stage: total ? 2 : 4, count: seats.filter(hot).length }
+      const fullCount = fullSeats.filter(hot).length
+      const total = fullSeats.filter(pos => demand.temperatures.get(pos) === 'cold').length
+      return { p, order, fullCount, indices, total, stage: total ? 2 : 4, count: seats.filter(hot).length }
     })
     const owners = new Map(stats.map(row => [row.p.id, row]))
     const fullCars = cars.filter(c => c.assignments.length === settings.positions.length)
@@ -153,20 +131,20 @@ export function validateArrangement(
           const y = owners.get(b.participantId)!
           if (x === y) continue
           const priority = hot(a.position)
-            ? y.stage - x.stage || (x.total && (y.fullCount - x.fullCount - 1 || x.total - y.total || x.cold - y.cold)) || y.order - x.order
+            ? y.stage - x.stage || (x.total && (y.fullCount - x.fullCount - 1 || x.total - y.total)) || y.order - x.order
             : y.order - x.order
           if (priority <= 0 && b.claimIndex !== null) continue
           const trial = cars.map(c => c !== full && c !== tail ? c : {
             assignments: c.assignments.map(item => item === a ? b : item === b ? a : item),
           })
-          if (validateArrangement(participants, settings, trial, plannedTotal, inventorySix, manualSeats, false).valid) {
+          if (validateArrangement(participants, settings, trial, plannedTotal, manualSeats, false).valid) {
             report('full-priority', `${x.p.nickname} 的 ${a.position} 号应优先于 ${y.p.nickname} 进入满车。`)
             break
           }
         }
       }
     }
-    for (const [car, { assignments }] of [...cars, { assignments: inventorySix }].entries()) {
+    for (const [car, { assignments }] of cars.entries()) {
       for (const seat of assignments) {
         if (seat.claimIndex === null || !hot(seat.position)) continue
         const donor = owners.get(seat.participantId)!
@@ -177,9 +155,8 @@ export function validateArrangement(
             if (!same || receiver.order > donor.order) continue
           } else if (donor.stage !== 4) {
             // Compare the recipient's next turn with the donor's last turn.
-            const priority = receiver.total - donor.total || receiver.cold - donor.cold ||
-              donor.order - receiver.order
-            const first = car === cars.length || fullCars.includes(cars[car])
+            const priority = receiver.total - donor.total || donor.order - receiver.order
+            const first = fullCars.includes(cars[car])
             const next = (first ? receiver.fullCount : receiver.count - receiver.fullCount) + 1
             const last = first ? donor.fullCount : donor.count - donor.fullCount
             if (next > last || (next === last && priority < 0)) continue
@@ -187,13 +164,9 @@ export function validateArrangement(
           const possible = receiver.p.positions.some((pos, i) => {
             if (pos !== seat.position || receiver.indices.has(i)) return false
             const replacement = { ...seat, participantId: receiver.p.id, claimIndex: i }
-            if (car === cars.length) {
-              const stock = inventorySix.map(a => a === seat ? { ...a, participantId: receiver.p.id, claimIndex: i } : a)
-              return validateArrangement(participants, settings, cars, plannedTotal, stock, manualSeats, false).valid
-            }
             const trial = cars.slice()
             trial[car] = { assignments: assignments.map(a => a === seat ? replacement : a) }
-            if (validateArrangement(participants, settings, trial, plannedTotal, inventorySix, manualSeats, false).valid) return true
+            if (validateArrangement(participants, settings, trial, plannedTotal, manualSeats, false).valid) return true
             // Also check moving the receiver's existing bundle to the donor's car.
             // Exchange only occupied pairs so the full-car count cannot drop.
             const group = claimGroups(receiver.p).find(indices => indices.includes(i))!
@@ -207,7 +180,7 @@ export function validateArrangement(
                 trial[car] = { assignments: other.map(a => bundle.find(b => b.position === a.position) ?? a) }
                 trial[anchor] = { assignments: source.map(a => bundle.includes(a)
                   ? other.find(b => b.position === a.position)! : a) }
-                if (validateArrangement(participants, settings, trial, plannedTotal, inventorySix, manualSeats, false).valid) return true
+                if (validateArrangement(participants, settings, trial, plannedTotal, manualSeats, false).valid) return true
               }
             }
             // A receiver may be anchored in another car. Swap the displaced
@@ -219,7 +192,7 @@ export function validateArrangement(
               const swapped = cars.slice()
               swapped[car] = { assignments: assignments.map(a => a === seat ? displaced : a) }
               swapped[j] = { assignments: other.assignments.map(a => a === displaced ? replacement : a) }
-              return validateArrangement(participants, settings, swapped, plannedTotal, inventorySix, manualSeats, false).valid
+              return validateArrangement(participants, settings, swapped, plannedTotal, manualSeats, false).valid
             })
           })
           if (!possible) continue
