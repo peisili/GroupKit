@@ -95,8 +95,14 @@ test('long rosters export as a two-column image', async ({ page }) => {
   await page.getByRole('button', { name: '开始排车' }).click()
   await expect(page.locator('.roster-row')).toHaveCount(30)
   const singleColumn = (await page.locator('.roster').boundingBox())!.height
+  // The busy state can be too brief to poll for, so record it as it happens.
+  await page.locator('.export').evaluate((button: HTMLButtonElement) => {
+    new MutationObserver(() => {
+      if (button.disabled && button.textContent?.includes('正在导出…')) document.body.dataset.sawExporting = 'yes'
+    }).observe(button, { attributes: true, childList: true, characterData: true, subtree: true })
+  })
   await page.getByRole('button', { name: '导出彩色长图' }).click()
-  await expect(page.getByRole('button', { name: '正在导出…' })).toBeDisabled()
+  await expect(page.locator('body')).toHaveAttribute('data-saw-exporting', 'yes')
   const image = page.getByRole('dialog', { name: '导出图片' }).getByRole('img', { name: '彩色接龙长图' })
   // Rendering a long roster can take several seconds on slow CI runners.
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBe(1520)

@@ -294,3 +294,15 @@ it('stays valid and reaches the best full-car count on random chains, including 
     }
   }
 })
+
+it('gives no priority for a balanced position', () => {
+  const { participants } = parseChain('1. A 1\n2. B 31\n3. C 3\n4. D 25678', positions)
+  const seats = (mark: 'cold' | 'balanced') => {
+    const r = arrange(participants, { positions, carCount: 1, temperatures: { '3': mark } })
+    expect(r.validation.issues).toEqual([])
+    return ['1', '3'].map(pos => participants.find(p =>
+      p.id === r.cars[0].assignments.find(a => a.position === pos)!.participantId)!.nickname)
+  }
+  expect(seats('cold')).toEqual(['B', 'B'])
+  expect(seats('balanced')).toEqual(['A', 'B'])
+})

@@ -71,7 +71,8 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
     return taken
   }
   const fullCold = takeCold(k)
-  for (const a of fullCold) cold.set(a.participantId, (cold.get(a.participantId) ?? 0) + 1)
+  // 均衡 seats follow the chain order like cold ones, but bring no priority.
+  for (const a of fullCold) if (demand.temperatures.get(a.position) === 'cold') cold.set(a.participantId, (cold.get(a.participantId) ?? 0) + 1)
   const byPerson = new Map(people.map(p => [p.id, [] as Claim[]]))
   for (const a of claims) if (hot(a.position)) byPerson.get(a.participantId)!.push(a)
   const order = people.map(p => ({ p, total: cold.get(p.id) ?? 0 })).sort((a, b) => b.total - a.total)

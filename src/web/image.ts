@@ -1,4 +1,8 @@
-const colors = ['#a8d8ff', '#d9b8fa', '#ffd29b', '#ffb5bd', '#aebdff', '#ffd982', '#f5aee0', '#94def2']
+// Chosen for even perceptual distance, so neighbouring cars stay easy to tell apart.
+const colors = [
+  '#a8d8ff', '#d9b8fa', '#ffd29b', '#ffb5bd', '#87c571', '#e29948', '#0dbedf', '#75f3c7',
+  '#e687b9', '#8ba6fd', '#d9f28c', '#d5c75b', '#82cfc0', '#daa197', '#fdd1f8', '#c0dbac',
+]
 export function carColor(car: number) { return colors[car % colors.length] }
 
 const numerals = new Intl.NumberFormat('zh-CN-u-nu-hanidec', { useGrouping: false })

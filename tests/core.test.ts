@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { arrange } from '../src/core/optimizer.ts'
 import { improveArrangement } from '../src/core/local-search.ts'
 import { arrangementObjectives, compareScores } from '../src/core/objectives.ts'
+import { carColor } from '../src/web/image.ts'
 import { parseChain } from '../src/core/parser.ts'
 import { analyzeDemand } from '../src/core/statistics.ts'
 import { DEFAULT_POSITIONS } from '../src/core/types.ts'
@@ -342,5 +343,11 @@ describe('chain header', () => {
     for (const marker of ['#接龙', '#接龍', '# 接龍']) {
       expect(parseChain(marker + '\nmp西装\n1. 示例甲 1', DEFAULT_POSITIONS).title).toBe('mp西装')
     }
+  })
+})
+
+describe('car colors', () => {
+  it('gives the first 16 cars different colors', () => {
+    expect(new Set(Array.from({ length: 16 }, (_, car) => carColor(car))).size).toBe(16)
   })
 })
