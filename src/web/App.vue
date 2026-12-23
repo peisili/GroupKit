@@ -14,7 +14,7 @@ const ruleText = `1. 优先齐车，尽量让更多位置上车；尾车不一�
 3. 带位优先不等于包下所有热位：带位者每轮最多分到一个，分完一轮再下一轮。剩余热位按接龙顺序分，靠前的先拿完。
 4. 带的冷位越多越优先。
 5. 同等条件下，接龙靠前的优先。
-6. 多位认领尽量同车，排不下会分到不同车。愿意多带一个位置请标注「可带」。`
+6. 多位认领尽量同车，排不下会分到不同车。愿意多带一个位置请标注「可带」，愿意补满一辆车请标注「可多带」。`
 
 interface Draft {
   manualSeats?: ManualSeat[]
@@ -105,7 +105,7 @@ const rosterTitle = computed(() => preview.value.parsed?.title || '接龙排车'
 const rows = computed(() => people.value.map((person) => {
   const placed = (draft.value.cars ?? []).flatMap(({ assignments }, car) =>
     assignments.filter((assignment) => assignment.participantId === person.id).map((assignment) => ({ ...assignment, car })))
-  const rawClaim = person.originalClaim.split(/可[拆带]|[（(]/u)[0]
+  const rawClaim = person.originalClaim.split(/可(?:拆|多?带)|[（(]/u)[0]
   const originalDigits = rawClaim.match(rawClaim.startsWith('[') ? /[0-9０-９]+/gu : /[0-9０-９]/gu) ?? []
   const claims = person.positions.map((position, claimIndex) => ({
     position, label: originalDigits[claimIndex] ?? position,
@@ -328,6 +328,7 @@ function load(item: Draft) {
           <p class="hint">
             格式如「示例A 2357」，昵称末尾有数字请加空格<br>
             可以多带一个位置请备注可带，如「示例B 2可带」<br>
+            愿意补满一辆车请备注可多带，如「示例C 2可多带」<br>
             已识别 {{ people.length }} 人
           </p>
           <details v-if="people.length || preview.parsed?.issues.length" :open="Boolean(preview.parsed?.issues.length)">
@@ -343,7 +344,7 @@ function load(item: Draft) {
                 <input :value="person.nickname + (person.originalClaim ? ' ' + person.originalClaim : '')"
                   @change="editLine(Number(person.id.slice(5)), person.sequence + '. ' + ($event.target as HTMLInputElement).value)">
               </label>
-              <span>{{ person.positions.join('、') || '无认领' }}{{ person.canCarry ? ' · 可带' : '' }}</span>
+              <span>{{ person.positions.join('、') || '无认领' }}{{ person.canFillCar ? ' · 可多带' : person.canCarry ? ' · 可带' : '' }}</span>
             </div>
           </details>
         </section>

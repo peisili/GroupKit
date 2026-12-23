@@ -3,7 +3,7 @@ import { validatePositions } from './statistics.ts'
 
 const numberedLine = /^\s*([0-9０-９]+)\s*[.．、)）]\s*(.*)$/u
 const claimPattern = '(?:[0-9０-９]+|\\[[0-9０-９]+(?:\\s*[,，、]\\s*[0-9０-９]+)*\\])'
-const suffix = '(?:\\s*可[拆带])*'
+const suffix = '(?:\\s*可(?:拆|多?带))*'
 const explicitClaim = new RegExp(`^(.*?)(?:\\s*[:：]\\s*|\\s+)(${claimPattern}${suffix})$`, 'u')
 const adjacentBracket = new RegExp(`^(.*?)(\\[[^\\]]+\\]${suffix})$`, 'u')
 const adjacentDigits = new RegExp(`^(.*[^0-9０-９])([0-9０-９]+${suffix})$`, 'u')
@@ -19,7 +19,7 @@ export function parseClaim(value: string, positions: readonly Position[]) {
   const main = noteMatch ? trimmed.slice(0, noteMatch.index).trim() : trimmed
   const note = noteMatch?.[1] ?? noteMatch?.[2] ?? ''
   if (!main) {
-    return noteMatch ? undefined : { positions: [], note, canCarry: false }
+    return noteMatch ? undefined : { positions: [], note, canCarry: false, canFillCar: false }
   }
   const match = main.match(claimValue)
   if (!match) return undefined
@@ -28,10 +28,12 @@ export function parseClaim(value: string, positions: readonly Position[]) {
     ? numberText.slice(1, -1).split(/\s*[,，、]\s*/u)
     : [...numberText]
   if (requested.some((position) => !positions.includes(position))) return undefined
+  const canFillCar = match[2].includes('可多带')
   return {
     positions: requested,
     note,
-    canCarry: match[2].includes('可带'),
+    canCarry: !canFillCar && match[2].includes('可带'),
+    canFillCar,
   }
 }
 
@@ -56,7 +58,7 @@ export function parseChain(text: string, positions: readonly Position[]): ParseR
     const [, sequence, body] = match
     const participant: Participant = {
       id: `line-${line}`, sequence, nickname: body, originalClaim: '',
-      positions: [], note: '', canCarry: false,
+      positions: [], note: '', canCarry: false, canFillCar: false,
     }
     result.participants.push(participant)
     if (!body) {
@@ -71,7 +73,7 @@ export function parseChain(text: string, positions: readonly Position[]): ParseR
     // salvage only the valid tail of a nickname such as 小林2026.
     const parts = explicit ?? (/\[[^\]]*$/u.test(main) ? null : main.match(adjacentDigits))
     if (!parts) {
-      if (/[0-9０-９]$|\s+[0-9０-９]|可[拆带]|[:：]\s*\S+$|\[/u.test(main)) {
+      if (/[0-9０-９]$|\s+[0-9０-９]|可(?:拆|多?带)|[:：]\s*\S+$|\[/u.test(main)) {
         issue('ambiguous-claim', '请确认昵称和认领的边界，并用空格或冒号分隔。')
       }
       return

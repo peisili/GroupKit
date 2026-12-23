@@ -4,10 +4,14 @@ import { parseChain } from '../src/core/parser.ts'
 import { DEFAULT_POSITIONS as positions } from '../src/core/types.ts'
 import { validateArrangement } from '../src/core/validator.ts'
 
+// Marks every position by the bought car count, so these cases test the rounds alone.
 function run(raw: string, carCount = 1) {
   const { participants, issues } = parseChain(raw, positions)
   expect(issues).toEqual([])
-  const settings = { positions, carCount }
+  const claims = participants.flatMap(p => p.positions)
+  const temperatures = Object.fromEntries(positions.map(pos =>
+    [pos, claims.filter(x => x === pos).length > carCount ? 'hot' as const : 'cold' as const]))
+  const settings = { positions, carCount, temperatures }
   const result = arrange(participants, settings)
   expect(result.validation.issues).toEqual([])
   expect(result.validation.summary.fullCount).toBe(carCount)
@@ -168,7 +172,8 @@ it('E3 fills two cars by splitting overlapping cold pairs and respects contribut
   const raw = '1. A 3561\n2. B 328\n3. C 528\n4. D 71\n5. E 71\n6. F 8\n7. G 6可带\n8. H 6'
   const { participants, issues } = parseChain(raw, positions)
   expect(issues).toEqual([])
-  const settings = { positions, carCount: 2 }
+  const hot = 'hot' as const
+  const settings = { positions, carCount: 2, temperatures: { '1': hot, '6': hot, '8': hot } }
   const r = arrange(participants, settings)
   expect(r.validation.issues).toEqual([])
   expect(r.validation.summary.fullCount).toBe(2)
@@ -273,14 +278,14 @@ it('honours manual cold marks on a fixed two-car plan', () => {
   expect(seats('PU')).toEqual(['2', '3', '5', '7'])
 })
 
-it('stays valid and reaches the best full-car count on random chains, including 可带', () => {
+it('stays valid and reaches the best full-car count on random chains, including 可带 and 可多带', () => {
   let seed = 11
   const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % 9973 % n
   const pool = '1112225557776638'
   for (let i = 0; i < 300; i++) {
     const raw = Array.from({ length: 12 + next(20) }, (_, j) => {
       const claim = Array.from({ length: 1 + next(4) }, () => pool[next(pool.length)]).join('')
-      return `${j + 1}. 甲${String.fromCharCode(0x4e00 + j)} ${claim}${next(6) ? '' : '可带'}`
+      return `${j + 1}. 甲${String.fromCharCode(0x4e00 + j)} ${claim}${['可带', '可多带'][next(14)] ?? ''}`
     }).join('\n')
     const { participants } = parseChain(raw, positions)
     const settings = {
@@ -289,20 +294,87 @@ it('stays valid and reaches the best full-car count on random chains, including 
     }
     const r = arrange(participants, settings)
     expect(r.validation.issues, raw).toEqual([])
-    if (!r.demand.carryCount) {
+    if (!participants.some(p => p.canCarry || p.canFillCar)) {
       expect(r.validation.summary.fullCount, raw).toBe(Math.min(r.demand.target, r.demand.fullCarUpperBound))
     }
   }
 })
 
+it('keeps cold positions cold when fewer cars are bought than the claims could fill', () => {
+  const { participants } = parseChain(regressionChain, positions)
+  const seats = (chain: typeof participants, carCount: number) => {
+    const r = arrange(chain, { positions, carCount })
+    expect(r.validation.issues).toEqual([])
+    expect(r.validation.summary.fullCount).toBe(carCount)
+    const cold = positions.filter(pos => r.demand.temperatures.get(pos) === 'cold')
+    return { cold, of: (name: string) => r.cars.flatMap(c => c.assignments)
+      .filter(a => chain.find(p => p.id === a.participantId)!.nickname === name).map(a => a.position).sort().join('') }
+  }
+  for (const carCount of [1, 2, 3]) expect(seats(participants, carCount).cold).toEqual(['3', '8'])
+  const two = seats(participants, 2)
+  expect(['PU', 'PK', 'PB', 'PD', 'PS'].map(two.of)).toEqual(['2357', '78', '1256', '16', ''])
+  // Offering extra seats changes nothing when no seat is empty.
+  const offer = seats(participants.map(p => p.nickname === 'PS' ? { ...p, canFillCar: true } : p), 2)
+  expect(offer.cold).toEqual(['3', '8'])
+  expect(offer.of('PS')).toBe('')
+})
+
 it('gives no priority for a balanced position', () => {
   const { participants } = parseChain('1. A 1\n2. B 31\n3. C 3\n4. D 25678', positions)
   const seats = (mark: 'cold' | 'balanced') => {
-    const r = arrange(participants, { positions, carCount: 1, temperatures: { '3': mark } })
+    const r = arrange(participants, { positions, carCount: 1, temperatures: { '1': 'hot', '3': mark } })
     expect(r.validation.issues).toEqual([])
     return ['1', '3'].map(pos => participants.find(p =>
       p.id === r.cars[0].assignments.find(a => a.position === pos)!.participantId)!.nickname)
   }
   expect(seats('cold')).toEqual(['B', 'B'])
   expect(seats('balanced')).toEqual(['A', 'B'])
+})
+
+function extras(raw: string, carCount?: number) {
+  const { participants, issues } = parseChain(raw, positions)
+  expect(issues).toEqual([])
+  const r = arrange(participants, { positions, carCount })
+  expect(r.validation.issues).toEqual([])
+  const list = r.cars.flatMap((c, car) => c.assignments.filter(a => a.claimIndex === null)
+    .map(a => ({ car, seat: participants.find(p => p.id === a.participantId)!.nickname + a.position })))
+  return { ...r, participants, seats: list.map(x => x.seat).sort(), cars: r.cars, in: new Set(list.map(x => x.car)).size }
+}
+
+it('lets one 可多带 person complete exactly one car', () => {
+  const r = extras('1. A 1235678\n2. B 1257可多带')
+  expect(r.validation.summary.label).toBe('2车')
+  expect(r.seats).toEqual(['B3', 'B6', 'B8'])
+  expect(r.in).toBe(1)
+  // Two cars short of 8 would need two copies, which one person never takes.
+  const two = extras('1. A 1235678\n2. B 123567可多带\n3. C 123567')
+  expect(two.validation.summary).toMatchObject({ label: '3车🌧️8', fullCount: 2 })
+  expect(two.seats).toEqual(['B8'])
+})
+
+it('uses 可带 before 可多带 and the earliest 可多带 first', () => {
+  expect(extras('1. A 1235678\n2. B 12可多带\n3. C 57可带').seats.map(x => x[0]).sort()).toEqual(['B', 'B', 'C'])
+  expect(extras('1. A 1235678\n2. B 1257可带\n3. C 36可多带').seats).toEqual(['B8'])
+  expect(extras('1. A 1235678\n2. B 12可多带\n3. C 57可多带').seats).toEqual(['B3', 'B6', 'B8'])
+})
+
+it('leaves 可多带 a seat to anchor to when 可带 also helps', () => {
+  const settings = { positions: ['1', '2', '3'], carCount: 2 }
+  const { participants } = parseChain('1. A 13可带\n2. B 2可多带', settings.positions)
+  expect(arrange(participants, settings).validation).toMatchObject({ valid: true, summary: { fullCount: 2 } })
+})
+
+it('takes nothing extra when the car still cannot be completed', () => {
+  const r = extras('1. A 1235678\n2. B 1可多带\n3. C 12356', 1)
+  expect(r.seats).toEqual([])
+})
+
+it('rejects 可多带 seats spread over two cars', () => {
+  const { participants } = parseChain('1. A 12可多带', ['1', '2'])
+  const id = participants[0].id
+  const cars = [0, 1].map(i => ({ assignments: [
+    { participantId: id, position: String(i + 1), claimIndex: i },
+    { participantId: id, position: String(2 - i), claimIndex: null },
+  ] }))
+  expect(validateArrangement(participants, { positions: ['1', '2'] }, cars).issues.map(i => i.code)).toContain('invalid-carry')
 })

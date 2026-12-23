@@ -27,6 +27,7 @@ export function analyzeDemand(
   const counts = new Map(positions.map((position) => [position, 0]))
   const active = participants.filter((p) => p.positions.length > 0)
   const carryCount = active.filter((p) => p.canCarry).length
+  const canFillCar = active.some((p) => p.canFillCar)
   let totalClaims = 0
   for (const p of active) {
     totalClaims += p.positions.length
@@ -35,19 +36,26 @@ export function analyzeDemand(
 
   const minSupply = Math.min(...counts.values())
   let low = 0
-  let high = Math.floor((totalClaims + carryCount) / positions.length)
-  // A carry can cover one of the deficits, so this is an upper bound.
+  // One 可多带 person takes at most one seat per position, all in a single car next to their own claim.
+  const extraSeats = carryCount + (canFillCar ? positions.length - 1 : 0)
+  let high = Math.floor((totalClaims + extraSeats) / positions.length)
+  // Assumes every carrier can be seated where needed, so this is an upper bound.
   while (low < high) {
     const candidate = Math.ceil((low + high) / 2)
-    const deficit = [...counts.values()].reduce((sum, count) => sum + Math.max(0, candidate - count), 0)
+    const deficit = [...counts.values()].reduce((sum, count) =>
+      sum + Math.max(0, candidate - count - (canFillCar ? 1 : 0)), 0)
     if (deficit <= carryCount) low = candidate
     else high = candidate - 1
   }
 
-  const target = carCount ?? plannedTotal ?? Math.min(totalClaims + carryCount, low + 1)
+  const target = carCount ?? plannedTotal ?? Math.min(totalClaims + extraSeats, low + 1)
+  // Buying fewer cars than the claims could fill must not turn every cold position hot.
+  // Extra seats are left out, so nobody's 可带 or 可多带 changes how others are treated.
+  const natural = minSupply + (totalClaims > minSupply * positions.length ? 1 : 0)
+  const coldLimit = carCount === undefined ? target : Math.max(target, natural)
   const temperatures = new Map<Position, Temperature>()
   for (const [position, count] of counts) {
-    const automatic = count > target ? 'hot' : 'cold'
+    const automatic = count > coldLimit ? 'hot' : 'cold'
     temperatures.set(position, settings.temperatures?.[position] ?? automatic)
   }
 

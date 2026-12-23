@@ -46,6 +46,7 @@ describe('parser', () => {
     ['Nana🍓✨33', 'Nana🍓✨', '33', false, ''],
     ['奶茶去冰고양이7', '奶茶去冰고양이', '7', false, ''],
     ['示例A12可带', '示例A', '12', true, ''],
+    ['示例A12可多带', '示例A', '12', false, ''],
     ['示例B 25', '示例B', '25', false, ''],
     ['ps', 'ps', '', false, ''],
     ['P1', 'P', '1', false, ''],
@@ -299,7 +300,7 @@ describe('independent validator', () => {
 
 describe('priority fairness', () => {
   it('gives cold contributors one hot claim each before awarding a second', () => {
-    const settings = { positions: ['1', '2', '3', '5'], carCount: 1 }
+    const settings = { positions: ['1', '2', '3', '5'], carCount: 1, temperatures: { '1': 'hot' as const, '2': 'hot' as const } }
     const participants = people(['123', '125'], settings)
     const result = arrange(participants, settings)
     expect(result.validation.valid).toBe(true)

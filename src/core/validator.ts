@@ -48,7 +48,7 @@ export function validateArrangement(
   const people = new Map(participants.map((participant) => [participant.id, participant]))
   const configured = new Set(settings.positions)
   const placed = new Map<string, Map<number, number>>()
-  const carried = new Set<string>()
+  const carried = new Map<string, number>()
 
   cars.forEach(({ assignments }, car) => {
     const occupied = new Set<Position>()
@@ -64,10 +64,10 @@ export function validateArrangement(
         continue
       }
       if (claimIndex === null) {
-        if (!participant.canCarry || carried.has(participantId)) {
-          report('invalid-carry', `${participant.nickname} 的额外补位不符合可带次数限制。`)
-        }
-        carried.add(participantId)
+        const allowed = participant.canFillCar ? (carried.get(participantId) ?? car) === car
+          : participant.canCarry && !carried.has(participantId)
+        if (!allowed) report('invalid-carry', `${participant.nickname} 的额外补位不符合可带次数限制。`)
+        carried.set(participantId, car)
         extras.push(participantId)
         continue
       }

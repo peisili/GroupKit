@@ -11,7 +11,10 @@ export interface Participant {
   originalClaim: string
   positions: Position[]
   note: string
+  /** 可带: may take one extra seat. */
   canCarry: boolean
+  /** 可多带: may take every empty seat needed to complete one car. */
+  canFillCar: boolean
 }
 
 export interface Issue {
