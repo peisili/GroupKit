@@ -49,13 +49,9 @@ export function analyzeDemand(
   }
 
   const target = carCount ?? plannedTotal ?? Math.min(totalClaims + extraSeats, low + 1)
-  // Buying fewer cars than the claims could fill must not turn every cold position hot.
-  // Extra seats are left out, so nobody's 可带 or 可多带 changes how others are treated.
-  const natural = minSupply + (totalClaims > minSupply * positions.length ? 1 : 0)
-  const coldLimit = carCount === undefined ? target : Math.max(target, natural)
   const temperatures = new Map<Position, Temperature>()
   for (const [position, count] of counts) {
-    const automatic = count > coldLimit ? 'hot' : 'cold'
+    const automatic = count > target ? 'hot' : 'cold'
     temperatures.set(position, settings.temperatures?.[position] ?? automatic)
   }
 

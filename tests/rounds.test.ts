@@ -4,14 +4,10 @@ import { parseChain } from '../src/core/parser.ts'
 import { DEFAULT_POSITIONS as positions } from '../src/core/types.ts'
 import { validateArrangement } from '../src/core/validator.ts'
 
-// Marks every position by the bought car count, so these cases test the rounds alone.
 function run(raw: string, carCount = 1) {
   const { participants, issues } = parseChain(raw, positions)
   expect(issues).toEqual([])
-  const claims = participants.flatMap(p => p.positions)
-  const temperatures = Object.fromEntries(positions.map(pos =>
-    [pos, claims.filter(x => x === pos).length > carCount ? 'hot' as const : 'cold' as const]))
-  const settings = { positions, carCount, temperatures }
+  const settings = { positions, carCount }
   const result = arrange(participants, settings)
   expect(result.validation.issues).toEqual([])
   expect(result.validation.summary.fullCount).toBe(carCount)
@@ -172,8 +168,7 @@ it('E3 fills two cars by splitting overlapping cold pairs and respects contribut
   const raw = '1. A 3561\n2. B 328\n3. C 528\n4. D 71\n5. E 71\n6. F 8\n7. G 6可带\n8. H 6'
   const { participants, issues } = parseChain(raw, positions)
   expect(issues).toEqual([])
-  const hot = 'hot' as const
-  const settings = { positions, carCount: 2, temperatures: { '1': hot, '6': hot, '8': hot } }
+  const settings = { positions, carCount: 2 }
   const r = arrange(participants, settings)
   expect(r.validation.issues).toEqual([])
   expect(r.validation.summary.fullCount).toBe(2)
@@ -300,29 +295,28 @@ it('stays valid and reaches the best full-car count on random chains, including 
   }
 })
 
-it('keeps cold positions cold when fewer cars are bought than the claims could fill', () => {
+it('judges hot and cold by the cars actually arranged, and lets later people replace a withdrawal', () => {
   const { participants } = parseChain(regressionChain, positions)
-  const seats = (chain: typeof participants, carCount: number) => {
-    const r = arrange(chain, { positions, carCount })
+  const run = (chain: typeof participants) => {
+    const r = arrange(chain, { positions, carCount: 2 })
     expect(r.validation.issues).toEqual([])
-    expect(r.validation.summary.fullCount).toBe(carCount)
-    const cold = positions.filter(pos => r.demand.temperatures.get(pos) === 'cold')
-    return { cold, of: (name: string) => r.cars.flatMap(c => c.assignments)
-      .filter(a => chain.find(p => p.id === a.participantId)!.nickname === name).map(a => a.position).sort().join('') }
+    expect(r.validation.summary.fullCount).toBe(2)
+    return r
   }
-  for (const carCount of [1, 2, 3]) expect(seats(participants, carCount).cold).toEqual(['3', '8'])
-  const two = seats(participants, 2)
-  expect(['PU', 'PK', 'PB', 'PD', 'PS'].map(two.of)).toEqual(['2357', '78', '1256', '16', ''])
-  // Offering extra seats changes nothing when no seat is empty.
-  const offer = seats(participants.map(p => p.nickname === 'PS' ? { ...p, canFillCar: true } : p), 2)
-  expect(offer.cold).toEqual(['3', '8'])
-  expect(offer.of('PS')).toBe('')
+  const all = run(participants)
+  for (const pos of positions) {
+    const claims = participants.flatMap(p => p.positions).filter(x => x === pos).length
+    expect(all.demand.temperatures.get(pos)).toBe(claims > 2 ? 'hot' : 'cold')
+  }
+  const seated = all.cars[0].assignments[0].participantId
+  const rest = run(participants.filter(p => p.id !== seated))
+  expect(rest.cars.flatMap(c => c.assignments).some(a => a.participantId === seated)).toBe(false)
 })
 
 it('gives no priority for a balanced position', () => {
   const { participants } = parseChain('1. A 1\n2. B 31\n3. C 3\n4. D 25678', positions)
   const seats = (mark: 'cold' | 'balanced') => {
-    const r = arrange(participants, { positions, carCount: 1, temperatures: { '1': 'hot', '3': mark } })
+    const r = arrange(participants, { positions, carCount: 1, temperatures: { '3': mark } })
     expect(r.validation.issues).toEqual([])
     return ['1', '3'].map(pos => participants.find(p =>
       p.id === r.cars[0].assignments.find(a => a.position === pos)!.participantId)!.nickname)

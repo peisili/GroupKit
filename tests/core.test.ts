@@ -300,7 +300,7 @@ describe('independent validator', () => {
 
 describe('priority fairness', () => {
   it('gives cold contributors one hot claim each before awarding a second', () => {
-    const settings = { positions: ['1', '2', '3', '5'], carCount: 1, temperatures: { '1': 'hot' as const, '2': 'hot' as const } }
+    const settings = { positions: ['1', '2', '3', '5'], carCount: 1 }
     const participants = people(['123', '125'], settings)
     const result = arrange(participants, settings)
     expect(result.validation.valid).toBe(true)
