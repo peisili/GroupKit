@@ -133,7 +133,7 @@ footer { padding: 20px 0 calc(20px + env(safe-area-inset-bottom)); font-size: .8
   .settings select { font-size: 1rem }
 }
 
-.diagnostics .rule-text {
+.rules .rule-text {
   white-space: pre-line;
   line-height: 1.8;
 }

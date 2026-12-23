@@ -307,8 +307,12 @@ function load(item: Draft) {
 
         <section class="panel">
           <div class="heading"><h2>接龙原文</h2><div class="heading-actions"><button class="quiet" :disabled="!draft.raw" @click="clearChain">清空</button><button class="quiet" @click="load({...initial, raw: sample})">载入匿名示例</button></div></div>
-          <textarea v-model="draft.raw" aria-label="接龙原文" rows="5" placeholder="#接龙&#10;1. 示例A 12&#10;2. 示例B 3可带" @input="invalidate"></textarea>
-          <p class="hint">认领可紧跟昵称，如「小夏2357」，也可用空格或冒号分隔。昵称末尾有数字时请加分隔符。愿意额外多带一个位置请标注「可带」。{{ people.length }} 人已识别。</p>
+          <textarea v-model="draft.raw" aria-label="接龙原文" rows="5" placeholder="#接龙&#10;1. 示例A 2357&#10;2. 示例B 2可带" @input="invalidate"></textarea>
+          <p class="hint">
+            格式如「示例A 2357」，昵称末尾有数字请加空格。<br>
+            可以多带一个位置请备注可带，如「示例B 2可带」。<br>
+            已识别 {{ people.length }} 人。
+          </p>
           <details v-if="people.length || preview.parsed?.issues.length" :open="Boolean(preview.parsed?.issues.length)">
             <summary>解析预览与修正</summary>
             <div v-for="issue in preview.parsed?.issues" :key="issue.line" class="issue">
@@ -373,7 +377,9 @@ function load(item: Draft) {
             <strong>分配存在冲突</strong>
             <ul><li v-for="(issue, index) in validation.issues" :key="index">{{ issue.message }}</li></ul>
           </div>
-          <h3>排车规则说明</h3>
+        </details>
+        <details class="rules">
+          <summary>排车规则说明</summary>
           <p class="rule-text">{{ ruleText }}</p>
         </details>
       </section>
