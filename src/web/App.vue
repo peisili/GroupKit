@@ -11,10 +11,10 @@ import sample from '../../examples/sample.txt?raw'
 
 const ruleText = `1. 优先齐车，尽量让更多位置上车；尾车不一定成行，满车的位置优先按规则分配，尾车用剩余认领补位。
 2. 带冷位优先，具体冷热位根据当次接龙情况决定。
-3. 带位优先不等于包下所有热位：每轮每位带位者最多分到一个热位，一轮分完再分下一轮。带位者都分完后，剩余热位按接龙顺序分给其他人。
+3. 带位优先不等于包下所有热位：带位者每轮最多分到一个，分完一轮再下一轮。剩余热位按接龙顺序分，靠前的先拿完。
 4. 带的冷位越多越优先。
 5. 同等条件下，接龙靠前的优先。
-6. 多位认领尽量安排在同一车，愿意额外多带一个位置请标注「可带」。`
+6. 多位认领尽量同车，排不下会分到不同车。愿意多带一个位置请标注「可带」。`
 
 interface Draft {
   manualSeats?: ManualSeat[]
@@ -309,9 +309,9 @@ function load(item: Draft) {
           <div class="heading"><h2>接龙原文</h2><div class="heading-actions"><button class="quiet" :disabled="!draft.raw" @click="clearChain">清空</button><button class="quiet" @click="load({...initial, raw: sample})">载入匿名示例</button></div></div>
           <textarea v-model="draft.raw" aria-label="接龙原文" rows="5" placeholder="#接龙&#10;1. 示例A 2357&#10;2. 示例B 2可带" @input="invalidate"></textarea>
           <p class="hint">
-            格式如「示例A 2357」，昵称末尾有数字请加空格。<br>
-            可以多带一个位置请备注可带，如「示例B 2可带」。<br>
-            已识别 {{ people.length }} 人。
+            格式如「示例A 2357」，昵称末尾有数字请加空格<br>
+            可以多带一个位置请备注可带，如「示例B 2可带」<br>
+            已识别 {{ people.length }} 人
           </p>
           <details v-if="people.length || preview.parsed?.issues.length" :open="Boolean(preview.parsed?.issues.length)">
             <summary>解析预览与修正</summary>
