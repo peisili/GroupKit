@@ -7,6 +7,7 @@ import { DEFAULT_POSITIONS } from '../core/types'
 import type { Car, ManualSeat, Temperature } from '../core/types'
 import { validateArrangement } from '../core/validator'
 import { renderRosterImage, carColor, carLabel } from './image'
+import { applyStatsChoice, countArrangement } from './stats'
 import sample from '../../examples/sample.txt?raw'
 
 const ruleText = `1. 优先齐车，尽量让更多位置上车；尾车不一定成行，满车的位置优先按规则分配，尾车用剩余认领补位。
@@ -50,7 +51,7 @@ const saved = restore()
 const draft = ref<Draft>(saved?.draft ?? clone(initial))
 const history = ref<Draft[]>(saved?.history ?? [])
 const undoStack = ref<Pick<Draft, 'cars' | 'locks' | 'manualSeats'>[]>([])
-const message = ref('')
+const message = ref(applyStatsChoice())
 const selected = ref<{ car: number; position: string } | null>(null)
 const busy = ref(false)
 const fixed = computed({
@@ -190,7 +191,15 @@ async function run() {
     undoStack.value = []
     selected.value = null
     message.value = '排车完成'
-    if (result.validation.valid) saveHistory()
+    if (result.validation.valid) {
+      saveHistory()
+      if (result.cars.length && draft.value.raw !== sample) {
+        void countArrangement(draft.value.raw, {
+          people: demand.value.activeCount, claims: demand.value.totalClaims,
+          cars: result.cars.length, full: result.validation.summary.fullCount,
+        })
+      }
+    }
   } catch (error) { message.value = (error as Error).message }
   finally { busy.value = false }
 }
@@ -477,7 +486,7 @@ function load(item: Draft) {
           </div>
         </details>
     </div>
-    <footer>GroupKit · 接龙内容、设置和历史保存在当前浏览器。</footer>
+    <footer>GroupKit · 接龙内容、设置和历史保存在当前浏览器。网站只统计访问量，以及排车的次数、人数、认领数和车数，不上传昵称和接龙内容。</footer>
   </main>
 </template>
 

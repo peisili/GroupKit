@@ -268,3 +268,37 @@ test('a 可多带 signup completes the last car', async ({ page }) => {
   await expect(page.locator('.roster-row').nth(1)).toContainText(/示例乙\s*1257\s*3补\s*6补\s*8补\s*可多带/)
   await expect(page.getByRole('button', { name: '导出彩色长图' })).toBeEnabled()
 })
+
+test.describe('usage counts', () => {
+  test.use({ serviceWorkers: 'block' })
+  test('sends only numbers, once per chain, and can be switched off', async ({ page }) => {
+    const sent: string[] = []
+    await page.route('**/api/arrange', async (route) => {
+      sent.push(route.request().postData() ?? '')
+      await route.fulfill({ status: 204 })
+    })
+    const input = page.getByLabel('接龙原文')
+    const start = page.getByRole('button', { name: '开始排车' })
+    const arrange = async (chain: string) => {
+      await input.fill(chain)
+      await start.click()
+      await expect(page.getByText('排车完成')).toBeVisible()
+    }
+    await page.goto('/')
+    await arrange('统计测试\n1. 示例甲 1235678\n2. 示例乙 12')
+    await expect.poll(() => sent.length).toBe(1)
+    expect(JSON.parse(sent[0])).toEqual({ people: 2, claims: 9, cars: 2, full: 1 })
+    await start.click()
+    await page.getByRole('button', { name: '载入匿名示例' }).click()
+    await start.click()
+    await expect(page.getByText('排车完成')).toBeVisible()
+    await page.goto('/?stats=off')
+    await expect(page.getByText('此浏览器不计入排车次数')).toBeVisible()
+    expect(new URL(page.url()).search).toBe('')
+    await arrange('统计测试\n1. 示例丙 1235678')
+    await page.goto('/?stats=on')
+    await arrange('统计测试\n1. 示例丁 1235678')
+    await expect.poll(() => sent.length).toBe(2)
+    expect(JSON.parse(sent[1])).toEqual({ people: 1, claims: 7, cars: 1, full: 1 })
+  })
+})

@@ -1,5 +1,12 @@
 {
-  "name": "groupkit",
-  "compatibility_date": "2026-01-01",
-  "pages_build_output_dir": "./dist"
+	"name": "groupkit",
+	"compatibility_date": "2026-01-01",
+	"pages_build_output_dir": "./dist",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "groupkit-stats",
+			"database_id": "125951b8-842b-4f7e-82e8-20d2e485fc53"
+		}
+	]
 }

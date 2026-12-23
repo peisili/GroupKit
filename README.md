@@ -19,7 +19,8 @@ In a group order, each "car" needs one person for every position (1, 2, 3, 5, 6,
 - Rewards people who take unpopular positions, then follows signup order
 - Move, swap, lock and undo seats, or type a name into an empty one
 - Exports a color-coded image, in two columns for long lists
-- Runs entirely in the browser with no account or server, and works offline after the first visit
+- Arranges entirely in the browser with no account, and works offline after the first visit
+- Counts visits and arrangements anonymously; names and lists never leave the device
 
 ## How it works
 

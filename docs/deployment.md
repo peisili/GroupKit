@@ -18,9 +18,9 @@ Use Node.js 24. Playwright serves the production build and tests Chromium deskto
 
 ## Cloudflare Pages
 
-The site is a static build in `dist/` with no server code, secrets or bindings. It is uploaded to the Cloudflare Pages project `groupkit` (production branch `main`) with Wrangler direct upload. Production URL: https://groupkit-ep0.pages.dev/ . Pushing to GitHub runs the checks in GitHub Actions but does not deploy the site.
+The site is a static build in `dist/`, plus one function in `functions/api/arrange.ts` that stores arrangement counts in the D1 database `groupkit-stats` through the `DB` binding in `wrangler.jsonc`. It uses no secrets. It is uploaded to the Cloudflare Pages project `groupkit` (production branch `main`) with Wrangler direct upload. Production URL: https://groupkit-ep0.pages.dev/ . Pushing to GitHub runs the checks in GitHub Actions but does not deploy the site.
 
-网站是 `dist/` 中的静态构建，没有服务端代码、密钥或绑定。通过 Wrangler 直接上传到 Cloudflare Pages 项目 `groupkit`（正式分支 `main`），正式地址 https://groupkit-ep0.pages.dev/ 。推送到 GitHub 只会运行 GitHub Actions 检查，不会更新网站。
+网站是 `dist/` 中的静态构建，另有一个函数 `functions/api/arrange.ts`，通过 `wrangler.jsonc` 中的 `DB` 绑定把排车次数存入 D1 数据库 `groupkit-stats`，不需要密钥。通过 Wrangler 直接上传到 Cloudflare Pages 项目 `groupkit`（正式分支 `main`），正式地址 https://groupkit-ep0.pages.dev/ 。推送到 GitHub 只会运行 GitHub Actions 检查，不会更新网站。
 
 First deployment only / 仅首次部署：
 
@@ -45,6 +45,23 @@ Wrangler 提示未登录或要求 `CLOUDFLARE_API_TOKEN` 时，先运行 `npx.cm
 After `Deployment complete!`, check on an iPhone: the page loads, the anonymized example in `examples/roster-4.txt` arranges correctly, JPG export works, and the installed home-screen app reloads offline.
 
 看到 `Deployment complete!` 后在 iPhone 上检查：页面能打开，`examples/roster-4.txt` 的匿名示例排车正确，JPG 导出可用，添加到主屏幕后可离线重新打开。
+
+## Usage counts / 使用统计
+
+Set up once / 只需设置一次：
+
+```powershell
+npx.cmd --yes wrangler d1 create groupkit-stats --location apac --binding DB --update-config
+npx.cmd --yes wrangler d1 execute groupkit-stats --remote --file db/schema.sql
+```
+
+The first command adds the database to `wrangler.jsonc`. Page visits come from Cloudflare Web Analytics, enabled under **Metrics** in the Pages project. View arrangement counts, by day in UTC+8, with:
+
+第一条命令会把数据库写入 `wrangler.jsonc`。访问量来自 Cloudflare Web Analytics，在 Pages 项目的 **Metrics** 中启用。查看排车次数（按北京时间分日）：
+
+```powershell
+.\scripts\stats.ps1
+```
 
 ## Before publishing changes / 公开前检查
 
