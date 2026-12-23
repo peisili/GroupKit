@@ -210,11 +210,11 @@ test('shows fixed rules without allocation logs or saved debug data', async ({ p
 test('arranges adjacent digits and flags an invalid run for confirmation', async ({ page }) => {
   await page.goto('/')
   const input = page.getByLabel('接龙原文')
-  await input.fill('1. 小林2026\n2. 不吃香菜、127\n3. Nana🍓✨33\n4. 示例A56可带')
+  await input.fill('1. 小林2026\n2. 示例B、127\n3. 示例C🍓✨33\n4. 示例A56可带')
   await expect(page.getByLabel(/第 1 行/)).toBeVisible()
-  await input.fill('1. j.lemon8\n2. 不吃香菜、127\n3. Nana🍓✨33\n4. 示例A56可带')
+  await input.fill('1. example.a8\n2. 示例B、127\n3. 示例C🍓✨33\n4. 示例A56可带')
   await page.getByRole('button', { name: '开始排车' }).click()
-  await expect(page.locator('.roster-row strong')).toHaveText(['j.lemon', '不吃香菜', 'Nana🍓✨', '示例A'])
+  await expect(page.locator('.roster-row strong')).toHaveText(['example.a', '示例B', '示例C🍓✨', '示例A'])
 })
 
 test('asks to arrange again after loading a result saved with 带6优先', async ({ page }) => {

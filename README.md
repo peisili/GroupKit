@@ -10,7 +10,7 @@ GroupKit turns a group-chat signup list into complete, fairly allocated groups. 
 
 ## The problem
 
-In a group order, each "car" needs one person for every position (1, 2, 3, 5, 6, 7 and 8 by default). People sign up in free text, such as `momo 2357`. Some positions are wanted by everyone and others by almost no one. Sorting this by hand is slow, and it is hard to show that the result is fair.
+In a group order, each "car" needs one person for every position (1, 2, 3, 5, 6, 7 and 8 by default). People sign up in free text, such as `Alex 2357`. Some positions are wanted by everyone and others by almost no one. Sorting this by hand is slow, and it is hard to show that the result is fair.
 
 ## Features
 
