@@ -1,4 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'use-system-proxy.ps1')
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $projectName = 'groupkit'
 

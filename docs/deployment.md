@@ -42,6 +42,10 @@ If Wrangler reports that you are not logged in, or asks for `CLOUDFLARE_API_TOKE
 
 Wrangler 提示未登录或要求 `CLOUDFLARE_API_TOKEN` 时，先运行 `npx.cmd --yes wrangler login`，在浏览器中用管理该项目的 Cloudflare 账号点 **Allow**。PowerShell 禁止运行脚本时，改用 `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-cloudflare.ps1`。
 
+If Wrangler cannot reach Cloudflare, turn on the system proxy in your proxy app and run the script again. The deploy and stats scripts pass the Windows system proxy to Wrangler, unless `HTTPS_PROXY` is already set.
+
+Wrangler 提示连不上 Cloudflare 时，在代理软件里打开系统代理后重新运行。部署和统计脚本会把 Windows 系统代理传给 Wrangler，已设置 `HTTPS_PROXY` 时沿用原设置。
+
 After `Deployment complete!`, check on an iPhone: the page loads, the anonymized example in `examples/roster-4.txt` arranges correctly, JPG export works, and the installed home-screen app reloads offline.
 
 看到 `Deployment complete!` 后在 iPhone 上检查：页面能打开，`examples/roster-4.txt` 的匿名示例排车正确，JPG 导出可用，添加到主屏幕后可离线重新打开。

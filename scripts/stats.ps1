@@ -1,4 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'use-system-proxy.ps1')
 $total = "SELECT count(*) AS runs, sum(people) AS people, sum(cars) AS cars, sum(full_cars) AS full_cars, max(people) AS largest FROM arrangements"
 $daily = "SELECT date(created_at, '+8 hours') AS day, count(*) AS runs, sum(people) AS people, sum(full_cars) AS full_cars FROM arrangements GROUP BY day ORDER BY day DESC LIMIT 30"
 
