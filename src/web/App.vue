@@ -80,6 +80,26 @@ const validation = computed(() => draft.value.cars && validateArrangement(
   people.value, settings.value, draft.value.cars, undefined, manualSeats.value,
 ))
 const temperatureLabels: Record<Temperature, string> = { hot: '热位🔥', cold: '冷位🧊', balanced: '均衡🟰' }
+// The roster colors either 已排上 / 尾车 or every car. The per-car panel always uses car colors.
+const colorKey = 'groupkit-roster-color'
+function savedColor() {
+  try { return localStorage.getItem(colorKey) === 'car' ? 'car' : 'status' } catch { return 'status' }
+}
+const rosterColor = ref<'status' | 'car'>(savedColor())
+watch(rosterColor, (value) => {
+  try { localStorage.setItem(colorKey, value) } catch { /* The choice still applies until the page closes. */ }
+})
+const statusStyles = [{ label: '已排上', color: carColor(0) }, { label: '尾车', color: carColor(2) }]
+function colorGroup(car: number) {
+  return rosterColor.value === 'car' ? car : validation.value?.summary.details[car]?.full ? 0 : 1
+}
+function groupColor(group: number) { return rosterColor.value === 'car' ? carColor(group) : statusStyles[group].color }
+function groupLabel(group: number) { return rosterColor.value === 'car' ? carLabel(group) : statusStyles[group].label }
+// The one color group shared by every cell, if there is one.
+function sharedGroup(cells: { car?: number }[]) {
+  const groups = new Set(cells.map(({ car }) => car === undefined ? undefined : colorGroup(car)))
+  return groups.size === 1 ? [...groups][0] : undefined
+}
 const roster = ref<HTMLElement | null>(null)
 const rosterTitle = computed(() => preview.value.parsed?.title || '接龙排车')
 const rows = computed(() => people.value.map((person) => {
@@ -94,11 +114,9 @@ const rows = computed(() => people.value.map((person) => {
   }))
   const cells = [...claims, ...placed.filter(({ claimIndex }) => claimIndex === null)
     .map(({ position, car }) => ({ position, label: position + '补', car, extra: true }))]
-  const car = cells.find((cell) => cell.car !== undefined)?.car
-  const fullCar = car !== undefined && cells.every((cell) => cell.car === car) ? car : undefined
   const unassigned = cells.every((cell) => cell.car === undefined)
   const suffix = person.originalClaim.slice(rawClaim.length).trim()
-  return { person: { id: person.id, sequence: person.sequence, nickname: person.nickname }, cells, fullCar, unassigned, suffix }
+  return { person: { id: person.id, sequence: person.sequence, nickname: person.nickname }, cells, solid: sharedGroup(cells), unassigned, suffix }
 }).concat(manualRows.value))
 // Names typed into empty seats follow the signup list, numbered on from the last sequence and merged by name.
 const manualRows = computed(() => {
@@ -112,11 +130,10 @@ const manualRows = computed(() => {
   }
   return [...byName].map(([nickname, seats]) => {
     const cells = seats.map(({ car, position }) => ({ position, label: position, car: car as number | undefined, extra: false }))
-    const fullCar = cells.every((cell) => cell.car === cells[0].car) ? cells[0].car : undefined
-    return { person: { id: 'manual:' + nickname, sequence: String(next++), nickname }, cells, fullCar, unassigned: false, suffix: '' }
+    return { person: { id: 'manual:' + nickname, sequence: String(next++), nickname }, cells, solid: sharedGroup(cells), unassigned: false, suffix: '' }
   })
 })
-const legend = computed(() => (draft.value.cars ?? []).map((_, car) => car))
+const legend = computed(() => [...new Set((draft.value.cars ?? []).map((_, car) => colorGroup(car)))])
 const resultDetail = computed(() => {
   const summary = validation.value?.summary
   if (!summary) return ''
@@ -384,23 +401,27 @@ function load(item: Draft) {
         </details>
       </section>
       <div v-if="validation" class="roster-block">
+        <div class="segmented" role="group" aria-label="清单颜色">
+          <button :aria-pressed="rosterColor === 'status'" @click="rosterColor = 'status'">按状态</button>
+          <button :aria-pressed="rosterColor === 'car'" @click="rosterColor = 'car'">按车次</button>
+        </div>
         <section ref="roster" class="panel roster">
           <h2>{{ rosterTitle }} {{ validation.summary.label }}</h2>
-          <div class="legend" aria-label="车次颜色图例">
-            <span v-for="car in legend" :key="car"><i :style="{ background: carColor(car) }"></i>{{ carLabel(car) }}</span>
+          <div class="legend" aria-label="颜色图例">
+            <span v-for="group in legend" :key="group"><i :style="{ background: groupColor(group) }"></i>{{ groupLabel(group) }}</span>
           </div>
-          <div v-for="{ person, cells, fullCar, unassigned, suffix } in rows" :key="person.id"
+          <div v-for="{ person, cells, solid, unassigned, suffix } in rows" :key="person.id"
             class="roster-row" :class="{ unassigned }">
             <span class="sequence">{{ person.sequence }}.</span>
             <div class="roster-entry">
-              <div class="claim" :class="{ continuous: fullCar !== undefined || unassigned }"
-                :style="{ background: fullCar === undefined ? undefined : carColor(fullCar) }">
+              <div class="claim" :class="{ continuous: solid !== undefined || unassigned }"
+                :style="{ background: solid === undefined ? undefined : groupColor(solid) }">
                 <strong>{{ person.nickname }}</strong>
                 <span v-for="(cell, index) in cells" :key="index"
                   :data-car="cell.car === undefined ? undefined : cell.car + 1"
                   :aria-label="cell.label + (cell.car === undefined ? '，未分配' : '，第' + (cell.car + 1) + '车')"
-                  :class="{ mark: cell.car !== undefined && fullCar === undefined, separated: index > 0 && (cell.label.length > 1 || cells[index - 1].label.length > 1) }"
-                  :style="{ background: cell.car === undefined || fullCar !== undefined ? undefined : carColor(cell.car) }">{{ cell.label }}</span>
+                  :class="{ mark: cell.car !== undefined && solid === undefined, separated: index > 0 && (cell.label.length > 1 || cells[index - 1].label.length > 1) }"
+                  :style="{ background: cell.car === undefined || solid !== undefined ? undefined : groupColor(colorGroup(cell.car)) }">{{ cell.label }}</span>
               </div>
               <span v-if="suffix" class="suffix">{{ suffix }}</span>
             </div>
