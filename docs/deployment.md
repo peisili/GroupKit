@@ -42,9 +42,9 @@ If Wrangler reports that you are not logged in, or asks for `CLOUDFLARE_API_TOKE
 
 Wrangler 提示未登录或要求 `CLOUDFLARE_API_TOKEN` 时，先运行 `npx.cmd --yes wrangler login`，在浏览器中用管理该项目的 Cloudflare 账号点 **Allow**。PowerShell 禁止运行脚本时，改用 `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-cloudflare.ps1`。
 
-After `Deployment complete!`, check on an iPhone: the page loads, the anonymized example in `examples/roster-4.txt` arranges correctly, copy and PNG export work, and the installed home-screen app reloads offline.
+After `Deployment complete!`, check on an iPhone: the page loads, the anonymized example in `examples/roster-4.txt` arranges correctly, JPG export works, and the installed home-screen app reloads offline.
 
-看到 `Deployment complete!` 后在 iPhone 上检查：页面能打开，`examples/roster-4.txt` 的匿名示例排车正确，复制与 PNG 导出可用，添加到主屏幕后可离线重新打开。
+看到 `Deployment complete!` 后在 iPhone 上检查：页面能打开，`examples/roster-4.txt` 的匿名示例排车正确，JPG 导出可用，添加到主屏幕后可离线重新打开。
 
 ## Before publishing changes / 公开前检查
 

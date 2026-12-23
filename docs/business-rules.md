@@ -1,4 +1,4 @@
-# GroupKit 排车规则（Phase 2.2）
+# GroupKit 排车规则
 
 ## 1. 满车数与冷热位
 
