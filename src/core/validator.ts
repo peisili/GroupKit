@@ -116,7 +116,9 @@ export function validateArrangement(
       const fullSeats = [...placed.get(p.id) ?? []].filter(([, j]) => cars[j].assignments.length === settings.positions.length)
         .map(([i]) => p.positions[i])
       const fullCount = fullSeats.filter(hot).length
-      const total = fullSeats.filter(pos => demand.temperatures.get(pos) === 'cold').length
+      const extras = cars.flatMap(({ assignments }) => assignments.length === settings.positions.length
+        ? assignments.filter(a => a.participantId === p.id && a.claimIndex === null).map(a => a.position) : [])
+      const total = [...fullSeats, ...extras].filter(pos => demand.temperatures.get(pos) === 'cold').length
       return { p, order, fullCount, indices, total, stage: total ? 2 : 4, count: seats.filter(hot).length }
     })
     const owners = new Map(stats.map(row => [row.p.id, row]))

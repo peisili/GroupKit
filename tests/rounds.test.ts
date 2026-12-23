@@ -1,3 +1,4 @@
+import sample from '../examples/sample.txt?raw'
 import { expect, it } from 'vitest'
 import { arrange } from '../src/core/optimizer.ts'
 import { parseChain } from '../src/core/parser.ts'
@@ -103,12 +104,30 @@ it('matches exhaustive owner enumeration for every pair of nonempty hot subsets'
   }
 })
 
-it('does not give cold priority for a carried seat', () => {
+it('counts a cold seat taken on as an extra as contribution', () => {
   const { participants } = parseChain('1. S 1\n2. A 12可带\n3. B 2\n4. P 3567', positions)
   const r = arrange(participants, { positions, carCount: 1 })
   expect(r.validation.summary.fullCount).toBe(1)
-  expect(r.explanation.awards.map(a => [a.nickname, a.stage])).toEqual([['S', 4], ['A', 4], ['A', 5]])
+  expect(r.explanation.awards.map(a => [a.nickname, a.stage])).toEqual([['A', 2], ['A', 2], ['A', 5]])
   expect(r.cars[0].assignments.find(a => a.position === '8')?.claimIndex).toBeNull()
+})
+
+it('ranks 23可带 with two cold seats once it also completes a car with 8', () => {
+  const { participants } = parseChain(sample, positions)
+  const r = arrange(participants, { positions })
+  expect(r.validation.issues).toEqual([])
+  expect(r.validation.summary.label).toBe('5车🌧️368')
+  const twos = r.cars.map(c => participants.find(p =>
+    p.id === c.assignments.find(a => a.position === '2')!.participantId)!.nickname)
+  // A and G bring three cold seats, D and O two, H and L one.
+  expect(twos.slice(0, 4).sort()).toEqual(['示例A', '示例D', '示例G', '示例O'])
+  expect(twos[4]).toBe('示例H')
+})
+
+it('keeps the takers of several gaps when only some of them are cold', () => {
+  const { participants } = parseChain(
+    '1. A 87\n2. B 72\n3. C 3\n4. D 52可带\n5. E 857\n6. F 5\n7. G 2\n8. H 5557可带\n9. I 7\n10. J 8275\n11. K 52\n12. L 721可带\n13. M 155\n14. N 1527可带', positions)
+  expect(arrange(participants, { positions, temperatures: { '1': 'cold', '3': 'hot' } }).validation.issues).toEqual([])
 })
 
 const workload = ['5123', '6123', '7123', '8123', '1', '2', '3', '51', '62', '73']

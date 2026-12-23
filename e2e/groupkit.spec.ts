@@ -187,7 +187,7 @@ test('shows fixed rules without allocation logs or saved debug data', async ({ p
   await rules.getByText('排车规则说明', { exact: true }).click()
   await expect(rules.locator('.rule-text')).toBeVisible()
   await expect(rules).toContainText('3. 带位优先不等于包下所有热位：带位者每轮最多分到一个，分完一轮再下一轮。剩余热位按接龙顺序分，靠前的先拿完。')
-  await expect(rules).toContainText('4. 带的冷位越多越优先。')
+  await expect(rules).toContainText('4. 带的冷位越多越优先，可带、可多带实际补上的冷位也算。')
   await expect(rules).toContainText('6. 多位认领尽量同车，排不下会分到不同车。愿意多带一个位置请标注「可带」，愿意补满一辆车请标注「可多带」。')
   await expect(rules).not.toContainText('可拆')
   await expect(diagnostics).not.toContainText(/阶段 2|第 1 轮|未分配认领/)

@@ -28,9 +28,23 @@ export function allocateSeats(people: readonly Participant[], settings: Arrangem
     const optional = filler ? missing.filter(gap => !gap.copy).length : 0
     // Reserve one seat for a carrier only when the full cars depend on it.
     const reserved = new Set<Participant>()
+    const distribute = (takers?: readonly Participant[]) =>
+      distributeTiers(people, settings, demand, k, gaps, reserved, filler, gaps.length - optional, takers)
     while (true) {
-      const plan = distributeTiers(people, settings, demand, k, gaps, reserved, filler, gaps.length - optional)
-      if (plan.cars) return { ...plan, cars: plan.cars }
+      let plan = distribute()
+      if (plan.cars) {
+        // Cold seats taken on as extras count as contribution, which can change who gets the hot ones.
+        // Repeat with the same takers so that the priority matches the final cars.
+        for (let tries = 0, counted: readonly Participant[] = []; tries < 5; tries++) {
+          const { takers } = plan
+          if (takers.every((p, i) => p === counted[i])) break
+          const next = distribute(takers)
+          if (!next.cars) break
+          plan = next
+          counted = takers
+        }
+        return { ...plan, cars: plan.cars! }
+      }
       const next = plan.fillerUnseated ? filler! : people.find(p =>
         p.canCarry && p.positions.length && !reserved.has(p) && !plan.matched.has(p)) ?? filler
       if (!next || reserved.has(next)) return
@@ -42,7 +56,8 @@ export function allocateSeats(people: readonly Participant[], settings: Arrangem
 }
 
 function distributeTiers(people: readonly Participant[], settings: ArrangementSettings, demand: Demand,
-  k: number, gaps: string[], reserved: ReadonlySet<Participant>, filler?: Participant, required = gaps.length) {
+  k: number, gaps: string[], reserved: ReadonlySet<Participant>, filler?: Participant, required = gaps.length,
+  previous: readonly Participant[] = []) {
   const { positions } = settings
   const hot = (s: string) => demand.temperatures.get(s) === 'hot'
   const claims: Claim[] = people.flatMap(p => p.positions.map((position, claimIndex) =>
@@ -54,6 +69,12 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
   const full: Car[] = Array.from({ length: k }, () => ({ assignments: [] }))
   const tail: Car[] = Array.from({ length: tailCount }, () => ({ assignments: [] }))
   const cold = new Map<string, number>()
+  const contribute = (id: string, position: string) => {
+    if (demand.temperatures.get(position) === 'cold') cold.set(id, (cold.get(id) ?? 0) + 1)
+  }
+  // Who takes each gap, in the order of `gaps`.
+  const takers: Participant[] = []
+  previous.forEach((p, i) => contribute(p.id, gaps[i]))
   const extras: Extra[] = []
   const matched = new Set<Participant>()
   let fillerUnseated = false
@@ -84,7 +105,7 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
   }
   const fullCold = takeCold(k)
   // 均衡 seats follow the chain order like cold ones, but bring no priority.
-  for (const a of fullCold) if (demand.temperatures.get(a.position) === 'cold') cold.set(a.participantId, (cold.get(a.participantId) ?? 0) + 1)
+  for (const a of fullCold) contribute(a.participantId, a.position)
   const byPerson = new Map(people.map(p => [p.id, [] as Claim[]]))
   for (const a of claims) if (hot(a.position)) byPerson.get(a.participantId)!.push(a)
   const order = people.map(p => ({ p, total: cold.get(p.id) ?? 0 })).sort((a, b) => b.total - a.total)
@@ -149,7 +170,7 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
       if (!total) while (grant(p, 4)) { /* exhaust this signup */ }
     }
     const seats = [...seated, ...tickets.map(t => t.claim!)]
-    if (group === full && gaps.length && !seatCarriers(seats)) return { matched, fillerUnseated, explanation }
+    if (group === full && gaps.length && !seatCarriers(seats)) return { matched, fillerUnseated, explanation, takers }
     // Seat smaller bundles first, without changing the award sequence.
     const placed = new Set(group.flatMap(c => c.assignments))
     for (const a of [...seated, ...[...tickets].sort((x, y) => x.p.positions.length - y.p.positions.length).map(t => t.claim!)]) {
@@ -205,14 +226,21 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
       }
       return false
     }
+    const keep = () => {
+      byGap.clear()
+      previous.forEach((p, i) => { if (p !== filler) byGap.set(i, p) })
+    }
     if (!filler) {
-      if (!assign(0) || !seat(0)) return false
+      if (previous.length) keep()
+      if (!(previous.length && seat(0)) && (!assign(0) || !seat(0))) return false
     } else {
       const anchors = seats.filter(a => a.participantId === filler.id)
       fillerUnseated = !anchors.length
       // Everything the filler takes on goes into one car, next to their own seat.
-      const fits = (anchor: Claim, spare: number) => {
-        if (!assign(spare, anchor.position)) return false
+      const fits = (anchor: Claim, spare?: number) => {
+        if (spare === undefined) keep()
+        else if (!assign(spare, anchor.position)) return false
+        if (gaps.some((position, i) => !byGap.has(i) && position === anchor.position)) return false
         full[0].assignments.push(anchor, ...gaps.filter((_, i) => !byGap.has(i))
           .map(position => ({ participantId: filler.id, position, claimIndex: null })))
         if (seat(0)) return true
@@ -221,9 +249,14 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
       }
       // Let carriers take as many gaps as can actually be seated.
       const limits = Array.from({ length: gaps.length + 1 }, (_, i) => gaps.length - i)
-      if (!limits.some(spare => anchors.some(anchor => fits(anchor, spare)))) return false
+      const kept = previous.length > 0 && anchors.some(anchor => fits(anchor))
+      if (!kept && !limits.some(spare => anchors.some(anchor => fits(anchor, spare)))) return false
     }
-    gaps.forEach((position, i) => extras.push({ participant: byGap.get(i) ?? filler!, position }))
+    gaps.forEach((position, i) => {
+      const participant = byGap.get(i) ?? filler!
+      extras.push({ participant, position })
+      takers.push(participant)
+    })
     return true
   }
   // Remaining carriers may fill a tail seat next to their own, scarcest position first.
@@ -267,5 +300,5 @@ function distributeTiers(people: readonly Participant[], settings: ArrangementSe
       localSearch.limited ||= result.limited
     }
   }
-  return { cars: [...full, ...tail], matched, fillerUnseated, explanation, localSearch }
+  return { cars: [...full, ...tail], matched, fillerUnseated, explanation, takers, localSearch }
 }
