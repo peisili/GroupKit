@@ -486,7 +486,7 @@ function load(item: Draft) {
           </div>
         </details>
     </div>
-    <footer>GroupKit · 接龙内容、设置和历史保存在当前浏览器。网站只统计访问量，以及排车的次数、人数、认领数和车数，不上传昵称和接龙内容。</footer>
+    <footer>GroupKit · 接龙内容、设置和历史保存在当前浏览器。</footer>
   </main>
 </template>
 
